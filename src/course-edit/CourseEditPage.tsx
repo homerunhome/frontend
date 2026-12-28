@@ -280,7 +280,7 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
 
       {saveError && <div className="form-error course-save-error" role="alert"><p>{saveError}</p>{saveResultUnknown && <button className="button button-secondary" type="button" onClick={leaveEditor}>저장된 일정 확인</button>}</div>}
       {routeError && <div className="form-error course-save-error" role="alert"><p>{routeError}</p><button className="button button-secondary" type="button" disabled={saving || routeState.calculating} onClick={() => setRouteRetry((key) => key + 1)}>이동시간 다시 계산</button></div>}
-      <main className="editor-layout" inert={saving}>
+      <main className={'editor-layout' + (mapOpen ? '' : ' is-map-collapsed')} inert={saving}>
         <aside className="side-panel" aria-label="코스 편집 패널">
           <div className="course-context"><strong>{formatDate(itinerary.gameDate)} · {itinerary.homeTeam} vs {itinerary.awayTeam}</strong><span>{formatTime(itinerary.gameStartTime)} 경기 · {dirty ? '저장하지 않은 변경이 있어요' : '저장된 코스예요'}</span></div>
           <div className="panel-tabs" role="tablist" aria-label="편집 메뉴">

@@ -39,16 +39,18 @@ export function CoursePanel({ places, selectedPlaceId, travelMinutes, departureL
                   <h2><button className="place-name-button" type="button" aria-pressed={selectedPlaceId === place.id} onClick={() => onSelectPlace(place.id)}>{place.name}</button></h2>
                   <p title={place.address}>{place.address}</p>
                   {place.provider && <span className="place-provider">{place.provider === 'TOUR_API' ? '한국관광공사' : place.provider === 'KAKAO' ? '카카오' : '저장된 일정'}</span>}
+                </div>
+                <div className="course-item-controls">
                   <label className="stay-control">체류 시간
                     <select value={place.stayMinutes} onChange={(event) => onUpdateStayMinutes(place.id, Number(event.target.value))}>
                       {[30, 45, 60, 90, 120, 180].map((minutes) => <option value={minutes} key={minutes}>{minutes}분</option>)}
                     </select>
                   </label>
-                </div>
-                <div className="place-actions" aria-label={`${place.name} 순서 변경`}>
-                  <button type="button" disabled={index === 0} onClick={() => onMovePlace(place.id, -1)} aria-label={`${place.name} 위로 이동`}>↑</button>
-                  <button type="button" disabled={index === places.length - 1} onClick={() => onMovePlace(place.id, 1)} aria-label={`${place.name} 아래로 이동`}>↓</button>
-                  <button className="remove-button" type="button" onClick={() => onRemovePlace(place.id)} aria-label={`${place.name} 삭제`}>×</button>
+                  <div className="place-actions" aria-label={`${place.name} 순서 변경`}>
+                    <button type="button" disabled={index === 0} onClick={() => onMovePlace(place.id, -1)} aria-label={`${place.name} 위로 이동`}>↑</button>
+                    <button type="button" disabled={index === places.length - 1} onClick={() => onMovePlace(place.id, 1)} aria-label={`${place.name} 아래로 이동`}>↓</button>
+                    <button className="remove-button" type="button" onClick={() => onRemovePlace(place.id)} aria-label={`${place.name} 삭제`}>×</button>
+                  </div>
                 </div>
               </article>
             </li>
