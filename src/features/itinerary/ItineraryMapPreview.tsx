@@ -217,7 +217,7 @@ export function ItineraryMapPreview({ places, activePlaceKey, onSelectPlace }: P
       route = new sdk.maps.Polyline({
         map,
         path: coordinates,
-        strokeColor: '#079171',
+        strokeColor: '#525866',
         strokeOpacity: 0.85,
         strokeWeight: 3,
       });
@@ -234,9 +234,9 @@ export function ItineraryMapPreview({ places, activePlaceKey, onSelectPlace }: P
   }, [activePlaceKey, locatedPlaces, map, onSelectPlace, sdk]);
 
   const mapMessage = sdkState === 'missing'
-    ? '카카오 지도 JavaScript 키를 설정하면 실제 지도가 표시돼요.'
+    ? '지도를 표시할 수 없어요. 방문 장소와 시간은 일정에서 확인해 주세요.'
     : sdkState === 'error'
-      ? '지도를 불러오지 못했어요. 앱 키와 등록 도메인을 확인해 주세요.'
+      ? '지도를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.'
       : sdkState === 'loading'
         ? '카카오 지도를 불러오는 중이에요.'
         : missingBoundaryCoordinate

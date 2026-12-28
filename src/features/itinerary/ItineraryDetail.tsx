@@ -1,592 +1,208 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ItineraryMapPreview } from './ItineraryMapPreview';
-import { searchPlaces, updateItineraryPlan } from './api';
-import type { Coordinate, Itinerary, ItineraryCandidate, ItineraryPlace, ItineraryTrain, PlaceSearchResult, TravelMode } from './api';
+import { updateItineraryPlan } from './api';
+import type { Coordinate, Itinerary, ItineraryTrain, TravelMode } from './api';
 import { formatApiError, measureSequentialRoute, resolveNamedLocation, resolvePlaceCandidates } from './routePlanning';
 import { stationNameForDisplay } from '../trains/stationName';
+import { validateJourney } from '../../itinerary/journeyValidation';
+import type { JourneyErrors } from '../../itinerary/journeyValidation';
+import { SaveResultUnknownError } from '../../api/itineraryPersistence';
+import { useUnsavedChanges } from '../../itinerary/useUnsavedChanges';
 
-type Props = {
-  itinerary: Itinerary;
-  isSaved: boolean;
-  onBack: () => void;
-  onUpdated: (itinerary: Itinerary) => void;
-  initialEditing?: boolean;
-  onSaved?: (itinerary: Itinerary) => void;
-};
-
-type PlaceDraft = {
-  key: string;
-  placeId: string | null;
-  name: string;
-  address: string;
-  latitude: number | null;
-  longitude: number | null;
-  stayDurationMinutes: number;
-  mustVisit: boolean;
-};
-
+type Props = { itinerary: Itinerary; notice?: string };
 type JourneyDraft = {
-  arrivalPlace: string;
-  arrivalAt: string;
-  arrivalTrain: ItineraryTrain | null;
-  departurePlace: string;
-  departureAt: string;
-  returnTrain: ItineraryTrain | null;
+  arrivalPlace: string; arrivalAt: string; arrivalTrain: ItineraryTrain | null;
+  departurePlace: string; departureAt: string; returnTrain: ItineraryTrain | null;
 };
-
-const PREFERENCES = [
-  { value: 'BREAD', label: '빵' },
-  { value: 'LOCAL_FOOD', label: '지역 먹거리' },
-  { value: 'CAFE', label: '카페' },
-  { value: 'DOWNTOWN', label: '원도심' },
-  { value: 'SCIENCE', label: '과학' },
-  { value: 'CULTURE', label: '문화' },
-];
-
 const TRAIN_FIELDS: { key: keyof ItineraryTrain; label: string; type: 'text' | 'datetime-local' }[] = [
-  { key: 'trainType', label: '열차 종류', type: 'text' },
-  { key: 'trainNumber', label: '열차 번호', type: 'text' },
-  { key: 'departureStation', label: '출발역', type: 'text' },
-  { key: 'departureAt', label: '출발 시각', type: 'datetime-local' },
-  { key: 'arrivalStation', label: '도착역', type: 'text' },
-  { key: 'arrivalAt', label: '도착 시각', type: 'datetime-local' },
+  { key: 'trainType', label: '열차 종류', type: 'text' }, { key: 'trainNumber', label: '열차 번호', type: 'text' },
+  { key: 'departureStation', label: '출발역', type: 'text' }, { key: 'departureAt', label: '출발 시각', type: 'datetime-local' },
+  { key: 'arrivalStation', label: '도착역', type: 'text' }, { key: 'arrivalAt', label: '도착 시각', type: 'datetime-local' },
 ];
-
-function dateTimeInputValue(value: string): string {
-  return value.replace(' ', 'T').slice(0, 16);
+const JOURNEY_FIELDS = [
+  { key: 'arrivalPlace', label: '도착 장소', type: 'text' }, { key: 'arrivalAt', label: '도착 날짜와 시각', type: 'datetime-local' },
+  { key: 'departurePlace', label: '귀가 출발 장소', type: 'text' }, { key: 'departureAt', label: '귀가 날짜와 시각', type: 'datetime-local' },
+] as const;
+function inputDate(value: string) { return value.replace(' ', 'T').slice(0, 16); }
+function apiDate(value: string) { return value.length === 16 ? `${value}:00` : value; }
+function trainInput(train: ItineraryTrain | null) {
+  return train ? { ...train, departureAt: inputDate(train.departureAt), arrivalAt: inputDate(train.arrivalAt) } : null;
 }
-
-function apiDateTimeValue(value: string): string {
-  return value.length === 16 ? `${value}:00` : value;
+function trainRequest(train: ItineraryTrain | null) {
+  return train ? { ...train, departureAt: apiDate(train.departureAt), arrivalAt: apiDate(train.arrivalAt) } : null;
 }
-
-function trainForInput(train: ItineraryTrain | null): ItineraryTrain | null {
-  return train ? {
-    ...train,
-    departureAt: dateTimeInputValue(train.departureAt),
-    arrivalAt: dateTimeInputValue(train.arrivalAt),
-  } : null;
-}
-
-function trainForRequest(train: ItineraryTrain | null): ItineraryTrain | null {
-  return train ? {
-    ...train,
-    departureAt: apiDateTimeValue(train.departureAt),
-    arrivalAt: apiDateTimeValue(train.arrivalAt),
-  } : null;
-}
-
-function journeyFromItinerary(itinerary: Itinerary): JourneyDraft {
-  const arrivalStation = itinerary.arrivalTrain?.arrivalStation.trim();
+function journeyFrom(itinerary: Itinerary): JourneyDraft {
   return {
-    arrivalPlace: arrivalStation ? stationNameForDisplay(arrivalStation) : itinerary.arrivalPlace,
-    arrivalAt: dateTimeInputValue(itinerary.arrivalAt),
-    arrivalTrain: trainForInput(itinerary.arrivalTrain),
-    departurePlace: itinerary.departurePlace,
-    departureAt: dateTimeInputValue(itinerary.departureAt),
-    returnTrain: trainForInput(itinerary.returnTrain),
+    arrivalPlace: itinerary.arrivalTrain ? stationNameForDisplay(itinerary.arrivalTrain.arrivalStation) : itinerary.arrivalPlace,
+    arrivalAt: inputDate(itinerary.arrivalAt), arrivalTrain: trainInput(itinerary.arrivalTrain),
+    departurePlace: itinerary.departurePlace, departureAt: inputDate(itinerary.departureAt), returnTrain: trainInput(itinerary.returnTrain),
   };
 }
-
-function emptyTrain(): ItineraryTrain {
-  return {
-    trainNumber: '',
-    trainType: '',
-    departureStation: '',
-    departureAt: '',
-    arrivalStation: '',
-    arrivalAt: '',
-  };
+function time(value?: string | null) { return value ? value.match(/[T ](\d{2}:\d{2})/)?.[1] ?? value.slice(0, 5) : '시간 미정'; }
+function dateTime(value: string) { return `${value.slice(5, 10).replace('-', '/')} ${time(value)}`; }
+function travelModeOf(value: string | null): TravelMode { return value === 'CAR' || value === 'WALK' ? value : 'PUBLIC_TRANSIT'; }
+function statusLabel(status: string | null) {
+  const labels: Record<string, string> = { AMPLE: '시간 여유 있음', ADEQUATE: '일정 적당함', TIGHT: '일정이 촉박해요', GAME_LATE_POSSIBLE: '경기 지각 가능성', RETURN_CAUTION: '귀가 시간 확인 필요' };
+  return status ? labels[status] ?? '일정 확인' : '시간표를 확인해 주세요';
+}
+function trainSummary(train: ItineraryTrain) {
+  return `${train.trainType} ${train.trainNumber} · ${train.departureStation} ${dateTime(train.departureAt)} → ${train.arrivalStation} ${dateTime(train.arrivalAt)}`;
 }
 
-function trainIsComplete(train: ItineraryTrain): boolean {
-  return Object.values(train).every((value) => value.trim().length > 0)
-    && Number.isFinite(Date.parse(train.departureAt))
-    && Number.isFinite(Date.parse(train.arrivalAt));
-}
-
-type TrainEditorProps = {
-  title: string;
-  train: ItineraryTrain | null;
-  onAdd: () => void;
-  onRemove: () => void;
-  onChange: (key: keyof ItineraryTrain, value: string) => void;
-};
-
-function TrainEditor({ title, train, onAdd, onRemove, onChange }: TrainEditorProps) {
-  return (
-    <section className="detail-train-editor" aria-label={title}>
-      <div className="detail-train-editor-heading">
-        <strong>{title}</strong>
-        {train
-          ? <button className="button button-secondary" type="button" onClick={onRemove}>열차 정보 삭제</button>
-          : <button className="button button-secondary" type="button" onClick={onAdd}>열차 정보 입력</button>}
-      </div>
-      {train ? (
-        <div className="detail-train-edit-grid">
-          {TRAIN_FIELDS.map((field) => (
-            <label className="field" key={field.key}>
-              <span>{field.label}</span>
-              <input
-                type={field.type}
-                required
-                value={train[field.key]}
-                onChange={(event) => onChange(field.key, event.target.value)}
-              />
-            </label>
-          ))}
-        </div>
-      ) : <p className="detail-train-empty">등록된 열차 정보가 없어요.</p>}
-    </section>
-  );
-}
-
-function dateLabel(value: string): string {
-  const [year, month, day] = value.split('-');
-  return `${year}년 ${Number(month)}월 ${Number(day)}일`;
-}
-
-function timeLabel(value?: string | null): string {
-  if (!value) return '—';
-  return value.match(/[T ](\d{2}:\d{2})/)?.[1] ?? value.slice(0, 5);
-}
-
-function statusLabel(status: string | null, calculated: boolean): string {
-  const labels: Record<string, string> = {
-    AMPLE: '시간 여유 있음',
-    ADEQUATE: '일정 적당함',
-    TIGHT: '일정이 촉박함',
-    GAME_LATE_POSSIBLE: '경기 지각 가능성',
-    RETURN_CAUTION: '귀가 시간 확인 필요',
-  };
-  return status ? labels[status] ?? status : calculated ? '코스 계산 완료' : '코스 계산 필요';
-}
-
-function travelModeOf(value: string | null): TravelMode {
-  return value === 'CAR' || value === 'WALK' ? value : 'PUBLIC_TRANSIT';
-}
-
-function expectedDuration(itinerary: Itinerary): number {
-  if (!itinerary.expectedGameEndAt) return 180;
-  const startsAt = Date.parse(`${itinerary.gameDate}T${itinerary.gameStartTime}`);
-  const endsAt = Date.parse(itinerary.expectedGameEndAt);
-  const minutes = Math.round((endsAt - startsAt) / 60000);
-  return Number.isFinite(minutes) && minutes > 0 ? minutes : 180;
-}
-
-function draftFromPlace(place: ItineraryPlace, index: number): PlaceDraft {
-  return {
-    key: `${place.placeId ?? place.name}-${index}`,
-    placeId: place.placeId ?? null,
-    name: place.name,
-    address: place.address ?? '',
-    latitude: place.latitude ?? null,
-    longitude: place.longitude ?? null,
-    stayDurationMinutes: place.stayDurationMinutes ?? 30,
-    mustVisit: place.mustVisit ?? false,
-  };
-}
-
-export function ItineraryDetail({ itinerary, isSaved, onBack, onUpdated, initialEditing = false, onSaved }: Props) {
-  const [activePlaceKey, setActivePlaceKey] = useState<string | null>(null);
-  const [editing, setEditing] = useState(initialEditing);
-  const [draftPlaces, setDraftPlaces] = useState<PlaceDraft[]>([]);
-  const [journey, setJourney] = useState<JourneyDraft>(() => journeyFromItinerary(itinerary));
-  const [preferences, setPreferences] = useState<string[]>(itinerary.preferences);
+export function ItineraryDetail({ itinerary, notice = '' }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [journey, setJourney] = useState(() => journeyFrom(itinerary));
   const [travelMode, setTravelMode] = useState<TravelMode>(travelModeOf(itinerary.travelMode));
-  const [placeQuery, setPlaceQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchMessage, setSearchMessage] = useState('');
+  const [errors, setErrors] = useState<JourneyErrors>({});
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState('');
-  const [arrivalMapCoordinate, setArrivalMapCoordinate] = useState<Coordinate | null>(null);
-  const [stadiumMapCoordinate, setStadiumMapCoordinate] = useState<Coordinate | null>(null);
-  const arrivalStation = itinerary.arrivalTrain?.arrivalStation.trim();
-  const arrivalPlace = arrivalStation ? stationNameForDisplay(arrivalStation) : itinerary.arrivalPlace;
+  const [saveError, setSaveError] = useState('');
+  const [saveResultUnknown, setSaveResultUnknown] = useState(false);
+  const [notification, setNotification] = useState(notice);
+  const [activePlaceKey, setActivePlaceKey] = useState<string | null>(null);
+  const [mapOpen, setMapOpen] = useState(() => window.matchMedia('(min-width: 1000px)').matches);
+  const [coordinates, setCoordinates] = useState<{ arrival: Coordinate; stadium: Coordinate } | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const original = journeyFrom(itinerary);
+  const dirty = editing && (JSON.stringify(journey) !== JSON.stringify(original) || travelMode !== travelModeOf(itinerary.travelMode));
+  const { confirmDiscard, leave, allowLeave } = useUnsavedChanges(dirty);
+  const arrivalPlace = itinerary.arrivalTrain ? stationNameForDisplay(itinerary.arrivalTrain.arrivalStation) : itinerary.arrivalPlace;
 
   useEffect(() => {
-    setDraftPlaces(itinerary.places.map(draftFromPlace));
-    setJourney(journeyFromItinerary(itinerary));
-    setPreferences(itinerary.preferences);
+    setJourney(journeyFrom(itinerary));
     setTravelMode(travelModeOf(itinerary.travelMode));
   }, [itinerary]);
-
+  useEffect(() => { headingRef.current?.focus(); }, [editing]);
   useEffect(() => {
+    if (!mapOpen) return;
     let active = true;
-    setArrivalMapCoordinate(null);
-    setStadiumMapCoordinate(null);
-    const arrivalQuery = arrivalPlace.trim();
-    const arrivalRequest = resolveNamedLocation(arrivalQuery).catch(() => null);
-    const stadiumRequest = resolveNamedLocation(itinerary.stadium).catch(() => null);
-
-    void Promise.all([arrivalRequest, stadiumRequest]).then(([arrival, stadium]) => {
-      if (!active) return;
-      setArrivalMapCoordinate(arrival);
-      setStadiumMapCoordinate(stadium);
-    });
-
+    setCoordinates(null);
+    void Promise.all([resolveNamedLocation(arrivalPlace), resolveNamedLocation(itinerary.stadium)])
+      .then(([arrival, stadium]) => { if (active) setCoordinates({ arrival, stadium }); })
+      .catch(() => undefined);
     return () => { active = false; };
-  }, [arrivalPlace, itinerary.stadium]);
+  }, [arrivalPlace, itinerary.stadium, mapOpen]);
 
-  const visiblePlaces = editing
-    ? draftPlaces
-    : itinerary.places.map((place, index) => draftFromPlace(place, index));
-  const placePins = visiblePlaces.map((place, index) => ({
-    key: place.key,
-    name: place.name,
-    latitude: place.latitude,
-    longitude: place.longitude,
-    order: index + 1,
-  }));
   const mapPins = [
-    {
-      key: 'ARRIVAL',
-      name: arrivalPlace,
-      latitude: arrivalMapCoordinate?.latitude ?? null,
-      longitude: arrivalMapCoordinate?.longitude ?? null,
-      order: 0,
-      boundary: 'arrival' as const,
-    },
-    ...placePins,
-    {
-      key: 'STADIUM',
-      name: itinerary.stadium,
-      latitude: stadiumMapCoordinate?.latitude ?? null,
-      longitude: stadiumMapCoordinate?.longitude ?? null,
-      order: placePins.length + 1,
-      boundary: 'stadium' as const,
-    },
+    { key: 'ARRIVAL', name: arrivalPlace, latitude: coordinates?.arrival.latitude ?? null, longitude: coordinates?.arrival.longitude ?? null, order: 0, boundary: 'arrival' as const },
+    ...itinerary.places.map((place, index) => ({ key: `place-${index}`, name: place.name, latitude: place.latitude ?? null, longitude: place.longitude ?? null, order: index + 1 })),
+    { key: 'STADIUM', name: itinerary.stadium, latitude: coordinates?.stadium.latitude ?? null, longitude: coordinates?.stadium.longitude ?? null, order: itinerary.places.length + 1, boundary: 'stadium' as const },
   ];
-  const planCalculated = itinerary.stadiumArrivalAt != null;
 
-  function togglePreference(value: string) {
-    setPreferences((current) => current.includes(value)
-      ? current.filter((item) => item !== value)
-      : [...current, value]);
+  function cancelEditing() {
+    if (!confirmDiscard()) return;
+    setJourney(journeyFrom(itinerary)); setTravelMode(travelModeOf(itinerary.travelMode));
+    setErrors({}); setSaveError(''); setEditing(false);
   }
-
-  function updateTrain(direction: 'arrivalTrain' | 'returnTrain', key: keyof ItineraryTrain, value: string) {
+  function changeField(key: keyof JourneyErrors, value: string) {
     setJourney((current) => {
-      const updates: Partial<JourneyDraft> = {};
-      if (direction === 'arrivalTrain' && key === 'arrivalStation') updates.arrivalPlace = stationNameForDisplay(value);
-      if (direction === 'arrivalTrain' && key === 'arrivalAt') updates.arrivalAt = value;
-      if (direction === 'returnTrain' && key === 'departureStation') updates.departurePlace = value;
-      if (direction === 'returnTrain' && key === 'departureAt') updates.departureAt = value;
-      return {
-        ...current,
-        ...updates,
-        [direction]: { ...(current[direction] ?? emptyTrain()), [key]: value },
-      };
+      const next = { ...current, [key]: value };
+      if (current.arrivalTrain && (key === 'arrivalPlace' || key === 'arrivalAt')) next.arrivalTrain = { ...current.arrivalTrain, [key === 'arrivalPlace' ? 'arrivalStation' : 'arrivalAt']: value };
+      if (current.returnTrain && (key === 'departurePlace' || key === 'departureAt')) next.returnTrain = { ...current.returnTrain, [key === 'departurePlace' ? 'departureStation' : 'departureAt']: value };
+      return next;
+    });
+    setErrors((current) => ({ ...current, [key]: undefined }));
+  }
+  function changeTrain(direction: 'arrivalTrain' | 'returnTrain', key: keyof ItineraryTrain, value: string) {
+    setJourney((current) => {
+      const train = current[direction];
+      if (!train) return current;
+      const next = { ...current, [direction]: { ...train, [key]: value } };
+      if (direction === 'arrivalTrain' && key === 'arrivalStation') next.arrivalPlace = value;
+      if (direction === 'arrivalTrain' && key === 'arrivalAt') next.arrivalAt = value;
+      if (direction === 'returnTrain' && key === 'departureStation') next.departurePlace = value;
+      if (direction === 'returnTrain' && key === 'departureAt') next.departureAt = value;
+      return next;
     });
   }
-
-  async function searchPlace() {
-    const keyword = placeQuery.trim();
-    if (!keyword) {
-      setSearchMessage('장소나 지역을 입력해 주세요.');
-      return;
-    }
-    setSearching(true);
-    setSearchMessage('');
-    try {
-      const result = await searchPlaces(keyword);
-      setSearchResults(result.places);
-      if (!result.places.length) setSearchMessage('검색 결과가 없어요. 다른 이름으로 검색해 주세요.');
-    } catch (error) {
-      setSearchMessage(formatApiError(error, '장소를 검색하지 못했습니다.'));
-    } finally {
-      setSearching(false);
-    }
-  }
-
-  function addPlace(place: PlaceSearchResult) {
-    if (draftPlaces.length >= 8) {
-      setSearchMessage('자동 코스는 장소를 최대 8곳까지 지원합니다.');
-      return;
-    }
-    setDraftPlaces((current) => [...current, {
-      key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      placeId: place.id,
-      name: place.name,
-      address: place.roadAddress || place.address || '',
-      latitude: place.latitude,
-      longitude: place.longitude,
-      stayDurationMinutes: 30,
-      mustVisit: false,
-    }]);
-    setSearchResults([]);
-    setPlaceQuery('');
-    setSearchMessage('');
-  }
-
-  async function savePlaces(event: FormEvent<HTMLFormElement>) {
+  async function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaveMessage('');
-    const selectedArrivalStation = journey.arrivalTrain?.arrivalStation.trim();
-    const arrivalPlace = selectedArrivalStation
-      ? stationNameForDisplay(selectedArrivalStation)
-      : journey.arrivalPlace.trim();
-    if (!arrivalPlace || !journey.arrivalAt || !journey.departurePlace.trim() || !journey.departureAt) {
-      setSaveMessage('도착·출발 장소와 시각을 모두 입력해 주세요.');
-      return;
+    if (saving) return;
+    setSaveError('');
+    setSaveResultUnknown(false);
+    const validation = validateJourney(journey);
+    setErrors(validation);
+    const first = Object.keys(validation)[0];
+    if (first) { requestAnimationFrame(() => document.getElementById(`edit-${first}`)?.focus()); return; }
+    if (!event.currentTarget.reportValidity()) return;
+    for (const train of [journey.arrivalTrain, journey.returnTrain]) {
+      if (train && (!Object.values(train).every((value) => value.trim()) || !Number.isFinite(Date.parse(train.departureAt)) || !Number.isFinite(Date.parse(train.arrivalAt)) || Date.parse(train.arrivalAt) <= Date.parse(train.departureAt))) {
+        setSaveError('열차 정보를 모두 채우고, 열차 도착 시각이 출발보다 늦은지 확인해 주세요.'); return;
+      }
     }
-    if (Date.parse(journey.departureAt) <= Date.parse(journey.arrivalAt)) {
-      setSaveMessage('출발 시각은 도착 시각보다 늦어야 해요.');
-      return;
-    }
-    if ((journey.arrivalTrain && !trainIsComplete(journey.arrivalTrain))
-      || (journey.returnTrain && !trainIsComplete(journey.returnTrain))) {
-      setSaveMessage('열차 정보를 입력했다면 종류·번호·역·시각을 모두 채워 주세요.');
-      return;
-    }
-    if (draftPlaces.some((place) => !place.name.trim())) {
-      setSaveMessage('장소 이름을 확인해 주세요.');
-      return;
-    }
-    if (draftPlaces.length > 8) {
-      setSaveMessage('자동 코스는 장소를 최대 8곳까지 지원합니다.');
-      return;
+    if (itinerary.places.length > 8) {
+      setSaveError('이동 일정 수정은 방문 장소가 8곳 이하일 때 가능해요. 코스 수정에서 장소 수를 조정해 주세요.'); return;
     }
     setSaving(true);
     try {
-      setSaveMessage('출발지와 장소 좌표를 확인하는 중…');
-      const candidates: ItineraryCandidate[] = await resolvePlaceCandidates(draftPlaces);
-      const [arrival, stadium, departure] = await Promise.all([
-        resolveNamedLocation(arrivalPlace),
-        resolveNamedLocation(itinerary.stadium),
-        resolveNamedLocation(journey.departurePlace.trim()),
+      const [arrival, stadium, departure, candidates] = await Promise.all([
+        resolveNamedLocation(journey.arrivalPlace), resolveNamedLocation(itinerary.stadium), resolveNamedLocation(journey.departurePlace), resolvePlaceCandidates(itinerary.places),
       ]);
-      setSaveMessage('변경한 순서의 이동시간을 계산하는 중…');
       const route = await measureSequentialRoute(arrival, stadium, departure, candidates, travelMode);
-      setSaveMessage('코스 시간표를 다시 계산해 저장하는 중…');
+      const duration = itinerary.expectedGameEndAt ? Math.round((Date.parse(itinerary.expectedGameEndAt) - Date.parse(`${itinerary.gameDate}T${itinerary.gameStartTime}`)) / 60000) : 180;
       const updated = await updateItineraryPlan(itinerary.id, {
-        arrivalPlace,
-        arrivalAt: apiDateTimeValue(journey.arrivalAt),
-        arrivalTrain: trainForRequest(journey.arrivalTrain),
-        departurePlace: journey.departurePlace.trim(),
-        departureAt: apiDateTimeValue(journey.departureAt),
-        returnTrain: trainForRequest(journey.returnTrain),
-        preferences,
-        stadiumEntryBufferMinutes: itinerary.stadiumEntryBufferMinutes ?? 30,
-        finalLegToStadiumMinutes: route.finalLegToStadiumMinutes,
-        stadiumToDepartureMinutes: route.stadiumToDepartureMinutes,
-        postGameCrowdBufferMinutes: 30,
-        boardingBufferMinutes: 15,
-        travelMode,
-        expectedGameDurationMinutes: expectedDuration(itinerary),
-        places: candidates.map((place, index) => ({
-          ...place,
-          travelFromPreviousMinutes: route.travelFromPreviousMinutes[index],
-        })),
+        arrivalPlace: journey.arrivalPlace.trim(), arrivalAt: apiDate(journey.arrivalAt), arrivalTrain: trainRequest(journey.arrivalTrain),
+        departurePlace: journey.departurePlace.trim(), departureAt: apiDate(journey.departureAt), returnTrain: trainRequest(journey.returnTrain),
+        preferences: itinerary.preferences, stadiumEntryBufferMinutes: itinerary.stadiumEntryBufferMinutes ?? 30,
+        finalLegToStadiumMinutes: route.finalLegToStadiumMinutes, stadiumToDepartureMinutes: route.stadiumToDepartureMinutes,
+        postGameCrowdBufferMinutes: 30, boardingBufferMinutes: 15, travelMode,
+        expectedGameDurationMinutes: Number.isFinite(duration) && duration > 0 ? duration : 180,
+        places: candidates.map((place, index) => ({ ...place, travelFromPreviousMinutes: route.travelFromPreviousMinutes[index] })),
       });
-      onUpdated(updated);
-      if (onSaved) onSaved(updated);
-      else setEditing(false);
-      setSaveMessage('');
-    } catch (error) {
-      setSaveMessage(formatApiError(error, '일정을 다시 계산하지 못했습니다.'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function movePlace(index: number, direction: -1 | 1) {
-    const nextIndex = index + direction;
-    if (nextIndex < 0 || nextIndex >= draftPlaces.length) return;
-    setDraftPlaces((current) => {
-      const updated = [...current];
-      [updated[index], updated[nextIndex]] = [updated[nextIndex], updated[index]];
-      return updated;
-    });
+      allowLeave();
+      window.location.assign(`/itineraries/${updated.id}?planUpdated=1`);
+    } catch (cause) { setSaveResultUnknown(cause instanceof SaveResultUnknownError); setSaveError(formatApiError(cause, '변경 내용을 저장하지 못했어요. 입력 내용은 유지됩니다.')); }
+    finally { setSaving(false); }
   }
 
   return (
     <section className="detail-page" aria-label="저장한 원정 일정">
-      <button className="back-link detail-back-link" type="button" onClick={onBack}>
-        ← {isSaved ? '저장한 일정' : '경기 목록'}
-      </button>
-      <div className="routine-workspace detail-routine-workspace">
-        <div className="detail-map-pane">
-          <ItineraryMapPreview
-            places={mapPins}
-            activePlaceKey={activePlaceKey}
-            onSelectPlace={setActivePlaceKey}
-          />
-        </div>
-        <aside className="routine-sidebar" aria-label={editing ? '일정 수정' : '일정 상세'}>
-          {editing ? (
-            <form className="detail-editor" onSubmit={savePlaces}>
-              <div className="detail-editor-header">
-                <div><h1>일정·코스 수정</h1><p>{itinerary.stadium} · {dateLabel(itinerary.gameDate)}</p></div>
-                <button className="button button-secondary" type="button" onClick={() => setEditing(false)}>취소</button>
-              </div>
-              <section className="detail-edit-section" aria-labelledby="detail-journey-edit-title">
-                <div className="detail-edit-section-heading">
-                  <strong id="detail-journey-edit-title">도착·귀가 일정</strong>
-                  <small>열차의 도착·출발 역과 시각을 바꾸면 일정 정보도 함께 맞춰져요.</small>
-                </div>
-                <div className="detail-journey-edit-grid">
-                  <label className="field"><span>도착역</span><input required value={journey.arrivalPlace} onChange={(event) => setJourney((current) => ({ ...current, arrivalPlace: event.target.value, arrivalTrain: current.arrivalTrain ? { ...current.arrivalTrain, arrivalStation: event.target.value } : null }))} /></label>
-                  <label className="field"><span>도착 시각</span><input required type="datetime-local" step="60" value={journey.arrivalAt} onChange={(event) => setJourney((current) => ({ ...current, arrivalAt: event.target.value, arrivalTrain: current.arrivalTrain ? { ...current.arrivalTrain, arrivalAt: event.target.value } : null }))} /></label>
-                  <label className="field"><span>출발 장소</span><input required value={journey.departurePlace} onChange={(event) => setJourney((current) => ({ ...current, departurePlace: event.target.value, returnTrain: current.returnTrain ? { ...current.returnTrain, departureStation: event.target.value } : null }))} /></label>
-                  <label className="field"><span>출발 시각</span><input required type="datetime-local" step="60" value={journey.departureAt} onChange={(event) => setJourney((current) => ({ ...current, departureAt: event.target.value, returnTrain: current.returnTrain ? { ...current.returnTrain, departureAt: event.target.value } : null }))} /></label>
-                </div>
-                <div className="detail-train-editors">
-                  <TrainEditor
-                    title="왕편 열차"
-                    train={journey.arrivalTrain}
-                    onAdd={() => setJourney((current) => ({ ...current, arrivalTrain: emptyTrain() }))}
-                    onRemove={() => setJourney((current) => ({ ...current, arrivalTrain: null }))}
-                    onChange={(key, value) => updateTrain('arrivalTrain', key, value)}
-                  />
-                  <TrainEditor
-                    title="귀가편 열차"
-                    train={journey.returnTrain}
-                    onAdd={() => setJourney((current) => ({ ...current, returnTrain: emptyTrain() }))}
-                    onRemove={() => setJourney((current) => ({ ...current, returnTrain: null }))}
-                    onChange={(key, value) => updateTrain('returnTrain', key, value)}
-                  />
-                </div>
-              </section>
-              <section className="detail-edit-section" aria-labelledby="detail-preference-edit-title">
-                <div className="detail-edit-section-heading">
-                  <strong id="detail-preference-edit-title">원하는 하루 성향</strong>
-                  <small>선택한 성향은 다음 루틴 추천에도 사용돼요.</small>
-                </div>
-                <div className="detail-preference-list">
-                  {PREFERENCES.map((item) => {
-                    const checked = preferences.includes(item.value);
-                    return (
-                      <button
-                        className={'detail-preference-chip' + (checked ? ' is-selected' : '')}
-                        type="button"
-                        aria-pressed={checked}
-                        key={item.value}
-                        onClick={() => togglePreference(item.value)}
-                      >
-                        <span>{item.label}</span><i aria-hidden="true">{checked ? '✓' : '+'}</i>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-              <label className="field detail-mode-field"><span>이동수단</span>
-                <select value={travelMode} onChange={(event) => setTravelMode(event.target.value as TravelMode)}>
-                  <option value="PUBLIC_TRANSIT">대중교통</option>
-                  <option value="WALK">도보</option>
-                  <option value="CAR">자동차</option>
-                </select>
-              </label>
-              <div className="detail-place-search">
-                <label className="field"><span>장소 추가 검색</span><input value={placeQuery} onChange={(event) => setPlaceQuery(event.target.value)} placeholder="장소 또는 지역" /></label>
-                <button className="button button-secondary" type="button" disabled={searching} onClick={() => void searchPlace()}>{searching ? '검색 중…' : '검색'}</button>
-              </div>
-              {searchMessage && <p className="detail-form-message" role="status">{searchMessage}</p>}
-              {searchResults.length > 0 && <ul className="detail-search-results" aria-label="장소 검색 결과">
-                {searchResults.map((place) => <li key={place.id}>
-                  <span><strong>{place.name}</strong><small>{place.roadAddress || place.address || '주소 정보 없음'}</small></span>
-                  <button className="button button-secondary" type="button" onClick={() => addPlace(place)}>추가</button>
-                </li>)}
-              </ul>}
-              <ol className="detail-editor-list">
-                {draftPlaces.map((place, index) => <li key={place.key}>
-                  <span className="routine-place-order">{String(index + 1).padStart(2, '0')}</span>
-                  <div className="detail-editor-fields">
-                    <label className="field"><span>장소</span><input required value={place.name} onChange={(event) => setDraftPlaces((current) => current.map((item) => item.key === place.key ? { ...item, name: event.target.value, placeId: null, latitude: null, longitude: null } : item))} /></label>
-                    <label className="field"><span>체류 시간 (분)</span><input type="number" min="0" max="1440" step="15" value={place.stayDurationMinutes} onChange={(event) => setDraftPlaces((current) => current.map((item) => item.key === place.key ? { ...item, stayDurationMinutes: Number(event.target.value) } : item))} /></label>
-                    <label className="field detail-address-field"><span>주소</span><input value={place.address} placeholder="검색하거나 주소 입력" onChange={(event) => setDraftPlaces((current) => current.map((item) => item.key === place.key ? { ...item, address: event.target.value, placeId: null, latitude: null, longitude: null } : item))} /></label>
-                  </div>
-                  <div className="detail-editor-actions">
-                    <button type="button" aria-label={(index + 1) + '번째 장소 위로'} disabled={index === 0} onClick={() => movePlace(index, -1)}>↑</button>
-                    <button type="button" aria-label={(index + 1) + '번째 장소 아래로'} disabled={index === draftPlaces.length - 1} onClick={() => movePlace(index, 1)}>↓</button>
-                    <button type="button" aria-label={place.name + ' 삭제'} onClick={() => setDraftPlaces((current) => current.filter((item) => item.key !== place.key))}>×</button>
-                  </div>
-                </li>)}
-              </ol>
-              {saveMessage && <p className="detail-form-message" role="status">{saveMessage}</p>}
-              <div className="detail-editor-footer">
-                <button className="button button-secondary" type="button" onClick={() => setEditing(false)} disabled={saving}>취소</button>
-                <button className="button button-primary detail-edit-button" type="submit" disabled={saving}>{saving ? saveMessage || '계산 중…' : '다시 계산해 저장'}</button>
-              </div>
-            </form>
-          ) : (
-            <>
-              <header className="detail-overview">
-                <div className="detail-overview-heading">
-                  <div>
-                    <h1>{itinerary.homeTeam} vs {itinerary.awayTeam}</h1>
-                    <p>{itinerary.stadium} · {dateLabel(itinerary.gameDate)} · {timeLabel(itinerary.gameStartTime)}</p>
-                  </div>
-                  <a className="button button-primary detail-edit-button" href={`/itineraries/${itinerary.id}/course/edit`}>코스 수정</a>
-                </div>
-                <div className="detail-summary-status">
-                  <span className="detail-status-badge">{statusLabel(itinerary.status, planCalculated)}</span>
-                  {itinerary.gameStartSlackMinutes != null && <span>경기 시작까지 {itinerary.gameStartSlackMinutes}분</span>}
-                </div>
-              </header>
-              <div className="routine-sidebar-heading"><strong>경기 전 루틴</strong><span>{itinerary.places.length + 2}단계</span></div>
+      <button className="back-link" type="button" disabled={saving} onClick={() => leave('/?view=saved')}>← 내 원정 기록</button>
+      {notification && !editing && <div className="save-confirmation" role="status"><strong>{notification}</strong><span>내 원정 기록에서 언제든 다시 확인하고 수정할 수 있어요.</span></div>}
+      {editing ? (
+        <form className="detail-editor journey-editor" onSubmit={savePlan} noValidate aria-busy={saving}>
+          <header className="section-heading"><h1 ref={headingRef} tabIndex={-1}>이동 일정 수정</h1><p>도착·귀가 정보와 이동수단을 바꾸면 기존 방문 순서로 시간을 다시 계산해요.</p></header>
+          <fieldset className="planner-fields" disabled={saving}>
+            <div className="detail-journey-edit-grid">
+              {JOURNEY_FIELDS.map((field) => <label className="field" key={field.key}><span>{field.label}</span><input id={`edit-${field.key}`} type={field.type} value={journey[field.key]} required aria-invalid={!!errors[field.key]} aria-describedby={errors[field.key] ? `error-${field.key}` : undefined} onChange={(event) => changeField(field.key, event.target.value)} />{errors[field.key] && <small id={`error-${field.key}`} className="field-error">{errors[field.key]}</small>}</label>)}
+            </div>
+            <label className="field"><span>장소 간 이동수단</span><select value={travelMode} onChange={(event) => setTravelMode(event.target.value as TravelMode)}><option value="PUBLIC_TRANSIT">대중교통</option><option value="WALK">도보</option><option value="CAR">자동차</option></select></label>
+            {(['arrivalTrain', 'returnTrain'] as const).map((direction) => {
+              const train = journey[direction];
+              return <section className="detail-train-editor" key={direction} aria-label={direction === 'arrivalTrain' ? '가는 열차' : '돌아오는 열차'}>
+                <div className="detail-train-editor-heading"><strong>{direction === 'arrivalTrain' ? '가는 열차' : '돌아오는 열차'}</strong><button className="button button-secondary" type="button" onClick={() => setJourney((current) => ({ ...current, [direction]: train ? null : { trainNumber: '', trainType: '', departureStation: direction === 'returnTrain' ? current.departurePlace : '', departureAt: direction === 'returnTrain' ? current.departureAt : '', arrivalStation: direction === 'arrivalTrain' ? current.arrivalPlace : '', arrivalAt: direction === 'arrivalTrain' ? current.arrivalAt : '' } }))}>{train ? '열차 정보 없이 직접 입력' : '열차 정보 추가'}</button></div>
+                {train ? <div className="detail-train-edit-grid">{TRAIN_FIELDS.map((field) => <label className="field" key={field.key}><span>{field.label}</span><input type={field.type} required value={train[field.key]} onChange={(event) => changeTrain(direction, field.key, event.target.value)} /></label>)}</div> : <p className="inline-note">위에 입력한 장소와 시각으로 저장해요.</p>}
+              </section>;
+            })}
+            {saveError && <div className="form-error" role="alert"><p>{saveError}</p>{saveResultUnknown && <button className="button button-secondary" type="button" onClick={() => leave(`/itineraries/${itinerary.id}`)}>저장된 일정 확인</button>}</div>}
+            {saving && <p role="status">변경한 이동시간을 계산하고 저장하는 중이에요.</p>}
+            <footer className="detail-editor-footer"><button className="button button-secondary" type="button" onClick={cancelEditing}>취소</button><button className="button button-primary" disabled={!dirty || saving}>{saving ? '저장 중…' : '저장하고 일정 보기'}</button></footer>
+          </fieldset>
+        </form>
+      ) : (
+        <>
+          <header className="detail-overview">
+            <div className="detail-overview-heading"><div><p className="detail-kicker">{itinerary.gameDate.replaceAll('-', '.')} · 원정 일정</p><h1 ref={headingRef} tabIndex={-1}>{itinerary.homeTeam} vs {itinerary.awayTeam}</h1><p>{itinerary.stadium} · {time(itinerary.gameStartTime)} 경기 시작</p></div><div className="detail-actions"><button className="button button-secondary" onClick={() => { setNotification(''); setEditing(true); window.scrollTo(0, 0); }}>이동 일정 수정</button><a className="button button-primary" href={`/itineraries/${itinerary.id}/course/edit`}>코스 수정</a></div></div>
+            <dl className="trip-summary"><div><dt>대전 도착</dt><dd>{dateTime(itinerary.arrivalAt)}<small>{arrivalPlace}</small></dd></div><div><dt>경기 시작</dt><dd>{time(itinerary.gameStartTime)}<small>방문 장소 {itinerary.places.length}곳</small></dd></div><div><dt>귀가 출발</dt><dd>{dateTime(itinerary.departureAt)}<small>{itinerary.departurePlace}</small></dd></div></dl>
+            <div className="detail-summary-status"><span className="detail-status-badge">{statusLabel(itinerary.status)}</span>{itinerary.gameStartSlackMinutes != null && <span>{itinerary.gameStartSlackMinutes >= 0 ? `구장 도착 후 경기 시작까지 ${itinerary.gameStartSlackMinutes}분` : `경기 시작보다 ${Math.abs(itinerary.gameStartSlackMinutes)}분 늦게 도착할 수 있어요`}</span>}</div>
+            {itinerary.warnings?.length > 0 && <ul className="detail-warning-list" aria-label="일정 경고">{itinerary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
+            {itinerary.returnTransportBoardable === false && <p className="detail-return-alert" role="status">예상 경기 종료 후 귀가편 탑승이 어려울 수 있어요. 귀가 시각을 확인해 주세요.</p>}
+          </header>
+          <div className="detail-routine-workspace">
+            <section className="routine-sidebar" aria-label="하루 일정">
+              <div className="routine-sidebar-heading"><h2>하루 일정</h2><span>{travelModeOf(itinerary.travelMode) === 'CAR' ? '자동차' : travelModeOf(itinerary.travelMode) === 'WALK' ? '도보' : '대중교통'} 이동</span></div>
               <ol className="routine-place-list detail-routine-list">
-                <li>
-                  <div className="detail-routine-boundary">
-                    <span className="routine-place-order">01</span>
-                    <span className="detail-routine-place-info">
-                      <strong>{arrivalPlace}</strong>
-                      <small>{timeLabel(itinerary.arrivalAt)} 도착</small>
-                    </span>
-                    <span className="detail-leg-time">도착</span>
-                  </div>
-                </li>
-                {itinerary.places.map((place, index) => {
-                  const key = placePins[index].key;
-                  const active = activePlaceKey === key;
-                  return (
-                    <li key={key}>
-                      <button className={'detail-routine-item' + (active ? ' is-active' : '')} type="button" aria-pressed={active} onClick={() => setActivePlaceKey(key)}>
-                        <span className="routine-place-order">{String(index + 2).padStart(2, '0')}</span>
-                        <span className="detail-routine-place-info">
-                          <strong>{place.name}</strong>
-                          <small>{(place.address || '주소 미입력') + ' · ' + timeLabel(place.arrivesAt) + ' 도착 · ' + (place.stayDurationMinutes ?? 0) + '분 체류'}</small>
-                        </span>
-                        <span className="detail-leg-time">{place.travelFromPreviousMinutes ?? 0}분</span>
-                      </button>
-                    </li>
-                  );
-                })}
-                <li>
-                  <div className="detail-routine-boundary is-stadium">
-                    <span className="routine-place-order">{String(itinerary.places.length + 2).padStart(2, '0')}</span>
-                    <span className="detail-routine-place-info">
-                      <strong>{itinerary.stadium}</strong>
-                      <small>{timeLabel(itinerary.stadiumArrivalAt)} 도착 · 경기 {timeLabel(itinerary.gameDate + 'T' + itinerary.gameStartTime)} 시작</small>
-                    </span>
-                    <span className="detail-leg-time">경기장</span>
-                  </div>
-                </li>
+                <li className="detail-routine-boundary"><time className="timeline-time">{time(itinerary.arrivalAt)}</time><span className="detail-routine-place-info"><strong>{arrivalPlace} 도착</strong><small>{itinerary.arrivalTrain ? trainSummary(itinerary.arrivalTrain) : '직접 정한 도착 일정'}</small></span></li>
+                {itinerary.places.map((place, index) => <li key={`${place.placeId}-${index}`}><p className="timeline-travel">이동 {place.travelFromPreviousMinutes == null ? '시간 미정' : `${place.travelFromPreviousMinutes}분`}</p><button className={'detail-routine-item' + (activePlaceKey === `place-${index}` ? ' is-active' : '')} aria-label={`${place.name} 지도에서 보기`} onClick={() => { setActivePlaceKey(`place-${index}`); setMapOpen(true); }}><time className="timeline-time">{time(place.arrivesAt)}</time><span className="detail-routine-place-info"><strong>{place.name}</strong><small>{place.stayDurationMinutes ?? 30}분 머무름 · {place.address || '주소 정보 없음'}</small></span><span className="detail-leg-time">지도</span></button></li>)}
+                <li className="detail-routine-boundary is-stadium"><time className="timeline-time">{time(itinerary.stadiumArrivalAt)}</time><span className="detail-routine-place-info"><strong>{itinerary.stadium}</strong><small>{time(itinerary.gameStartTime)} 경기 시작{itinerary.expectedGameEndAt ? ` · ${time(itinerary.expectedGameEndAt)} 종료 예상` : ''}</small></span></li>
+                <li className="detail-routine-boundary"><time className="timeline-time">{time(itinerary.departureAt)}</time><span className="detail-routine-place-info"><strong>{itinerary.departurePlace}에서 귀가</strong><small>{itinerary.returnTrain ? trainSummary(itinerary.returnTrain) : `${dateTime(itinerary.departureAt)} · 직접 정한 귀가 일정`}</small>{itinerary.stadiumDepartureRecommendedAt && <small>경기장에서 {dateTime(itinerary.stadiumDepartureRecommendedAt)}까지 출발 권장</small>}</span></li>
               </ol>
-              {itinerary.returnTransportBoardable === false && <p className="detail-return-alert">예상 경기 종료 후 귀가편 탑승이 어려울 수 있습니다.</p>}
-              {itinerary.returnTransportBoardable === true && <p className="detail-return-alert is-clear">예상 경기 종료 후 귀가편 탑승 여유가 있습니다.</p>}
-              <details className="detail-extra">
-                <summary>경기 시간과 교통편</summary>
-                <dl className="detail-plan-times" aria-label="일정 시간">
-                  <div><dt>{arrivalPlace} 도착</dt><dd>{timeLabel(itinerary.arrivalAt)}</dd></div>
-                  <div><dt>구장 도착</dt><dd>{timeLabel(itinerary.stadiumArrivalAt)}</dd></div>
-                  <div><dt>경기 시작</dt><dd>{timeLabel(itinerary.gameDate + 'T' + itinerary.gameStartTime)}</dd></div>
-                </dl>
-                <div className="detail-train-summary">
-                  <div><small>왕편</small><strong>{itinerary.arrivalTrain ? itinerary.arrivalTrain.trainType + ' ' + itinerary.arrivalTrain.trainNumber + ' · ' + itinerary.arrivalTrain.departureStation + ' ' + timeLabel(itinerary.arrivalTrain.departureAt) + ' → ' + itinerary.arrivalTrain.arrivalStation + ' ' + timeLabel(itinerary.arrivalTrain.arrivalAt) : '직접 입력'}</strong></div>
-                  <div><small>귀가편</small><strong>{itinerary.returnTrain ? itinerary.returnTrain.trainType + ' ' + itinerary.returnTrain.trainNumber + ' · ' + itinerary.returnTrain.departureStation + ' ' + timeLabel(itinerary.returnTrain.departureAt) + ' → ' + itinerary.returnTrain.arrivalStation + ' ' + timeLabel(itinerary.returnTrain.arrivalAt) : '직접 입력'}</strong></div>
-                </div>
-                {itinerary.warnings?.length > 0 && <ul className="detail-warning-list" aria-label="일정 경고">
-                  {itinerary.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                </ul>}
-                {itinerary.stadiumDepartureRecommendedAt && <p className="detail-return-time">경기장 출발 권장 <strong>{timeLabel(itinerary.stadiumDepartureRecommendedAt)}</strong></p>}
-              </details>
-            </>
-          )}
-        </aside>
-      </div>
+              <p className="inline-note">경기 종료와 이동시간은 예상값이에요. 경기 진행과 교통 상황에 따라 달라질 수 있어요.</p>
+            </section>
+            <aside className="detail-map-column"><button className="map-toggle" aria-expanded={mapOpen} aria-controls="itinerary-map" onClick={() => setMapOpen((open) => !open)}>방문 장소 지도 <span>{mapOpen ? '접기 −' : '펼치기 +'}</span></button>{mapOpen && <div className="detail-map-pane" id="itinerary-map"><ItineraryMapPreview places={mapPins} activePlaceKey={activePlaceKey} onSelectPlace={setActivePlaceKey} /></div>}</aside>
+          </div>
+        </>
+      )}
     </section>
   );
 }

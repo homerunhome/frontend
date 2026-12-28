@@ -6,6 +6,7 @@ import { stationNameForDisplay } from './stationName';
 import { StationSelector } from './StationSelector';
 import type { StationSelection } from './StationSelector';
 import type { ItineraryTrain } from '../itinerary/api';
+import type { JourneyErrors } from '../../itinerary/journeyValidation';
 
 export type JourneyInput = {
   arrivalPlace: string;
@@ -20,6 +21,7 @@ type Props = {
   gameDate: string;
   value: JourneyInput;
   onChange: (value: JourneyInput) => void;
+  errors?: JourneyErrors;
 };
 
 type SchedulePeriod = 'all' | 'morning' | 'afternoon' | 'evening';
@@ -33,6 +35,8 @@ const schedulePeriods: { value: SchedulePeriod; label: string }[] = [
 
 type TransportCardProps = {
   title: string;
+  validationErrors: string[];
+  onModeChange: (manual: boolean) => void;
   direction: 'arrival' | 'return';
   cities: TrainCity[];
   daejeonCities: TrainCity[];
@@ -132,11 +136,15 @@ function TransportCard(props: TransportCardProps) {
   }, [props.scheduleDialogOpen]);
 
   return (
-    <div className="transport-card">
+    <div className="transport-card" id={`transport-${props.direction}`} tabIndex={-1} aria-describedby={props.validationErrors.length ? `transport-${props.direction}-error` : undefined}>
       <div className="transport-title">
         <h3>{props.title}</h3>
       </div>
-      <div className="station-picker">
+      <div className="journey-mode" role="group" aria-label={`${props.title} 입력 방식`}>
+        <button type="button" aria-pressed={!manualEntryOpen} onClick={() => { if (manualEntryOpen) { setManualEntryOpen(false); props.onModeChange(false); } }}>열차 조회</button>
+        <button type="button" aria-pressed={manualEntryOpen} onClick={() => { if (!manualEntryOpen) { setManualEntryOpen(true); props.onModeChange(true); } }}>직접 입력</button>
+      </div>
+      {!manualEntryOpen && <div className="station-picker">
         {goingToDaejeon
           ? <StationSelector label="출발역" cities={props.cities} stations={props.stations} loading={props.stationsLoading} value={props.station} onChange={props.onStationChange} />
           : <StationSelector label="출발역" cities={props.daejeonCities} stations={props.daejeonStations} loading={props.stationsLoading} value={props.daejeonStation} onChange={props.onDaejeonStationChange} preferredStationName="대전" />}
@@ -151,11 +159,12 @@ function TransportCard(props: TransportCardProps) {
         {goingToDaejeon
           ? <StationSelector label="도착역" cities={props.daejeonCities} stations={props.daejeonStations} loading={props.stationsLoading} value={props.daejeonStation} onChange={props.onDaejeonStationChange} preferredStationName="대전" />
           : <StationSelector label="도착역" cities={props.cities} stations={props.stations} loading={props.stationsLoading} value={props.station} onChange={props.onStationChange} />}
-      </div>
+      </div>}
       <div className="search-row">
-        <label className="field"><span>탑승 날짜</span><input type="date" value={props.date} onChange={(event) => props.onDateChange(event.target.value)} required /></label>
+        <label className="field"><span>{goingToDaejeon ? '도착 날짜' : '귀가 날짜'}</span><input aria-label={goingToDaejeon ? '도착 날짜' : '귀가 날짜'} type="date" value={props.date} onChange={(event) => props.onDateChange(event.target.value)} required /></label>
       </div>
-      {props.error && <p className="inline-warning" role="status">{props.error}</p>}
+      {!manualEntryOpen && props.error && <p className="inline-warning" role="status">{props.error}</p>}
+      {props.validationErrors.length > 0 && <p className="field-error" id={`transport-${props.direction}-error`} role="alert">{props.validationErrors.join(' ')}</p>}
       <aside className={'journey-details' + (props.selected || manualEntryOpen ? ' has-details' : '')} aria-label={`${props.title} 선택 정보`}>
         {props.selected ? (
           <div className="selected-train-summary has-selection" aria-live="polite">
@@ -189,21 +198,21 @@ function TransportCard(props: TransportCardProps) {
           </div>
         ) : (
           <div className="journey-unselected">
-            <p className="selection-empty">열차를 선택하면 일정 정보가 표시돼요.</p>
+            <p className="selection-empty">역을 고르고 시간표에서 열차를 선택해 주세요.</p>
             <div className="journey-actions">
               {timetableSearchButton}
-              <button className="manual-entry-button" type="button" onClick={() => setManualEntryOpen(true)}>직접 입력</button>
+
             </div>
           </div>
         )}
         {!props.selected && manualEntryOpen && (
           <div className="manual-fields">
-            <span>일정에 저장할 정보</span>
-            <label className="field"><span>{props.placeLabel}</span><input value={props.place} onChange={(event) => props.onPlaceChange(event.target.value)} placeholder="예: 대전역" required /></label>
-            <label className="field"><span>{props.timeLabel}</span><input type="time" step="60" value={props.time} onChange={(event) => props.onTimeChange(event.target.value)} required /></label>
+            <span>기차 외 교통편도 도착·귀가 장소와 시각으로 입력할 수 있어요.</span>
+            <label className="field"><span>{props.placeLabel}</span><input value={props.place} onChange={(event) => props.onPlaceChange(event.target.value)} placeholder="예: 대전역" aria-invalid={props.validationErrors.length > 0 || undefined} aria-describedby={props.validationErrors.length ? `transport-${props.direction}-error` : undefined} required /></label>
+            <label className="field"><span>{props.timeLabel}</span><input type="time" step="60" aria-invalid={props.validationErrors.length > 0 || undefined} aria-describedby={props.validationErrors.length ? `transport-${props.direction}-error` : undefined} value={props.time} onChange={(event) => props.onTimeChange(event.target.value)} required /></label>
           </div>
         )}
-        {(props.selected || manualEntryOpen) && <div className="journey-actions">{timetableSearchButton}</div>}
+        {props.selected && !manualEntryOpen && <div className="journey-actions">{timetableSearchButton}</div>}
       </aside>
       <dialog
         ref={scheduleDialogRef}
@@ -235,7 +244,7 @@ function TransportCard(props: TransportCardProps) {
   );
 }
 
-export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
+export function TrainJourneyPicker({ gameDate, value, onChange, errors = {} }: Props) {
   const [cities, setCities] = useState<TrainCity[]>([]);
   const [trainStations, setTrainStations] = useState<TrainStation[]>([]);
   const [citiesLoading, setCitiesLoading] = useState(true);
@@ -252,8 +261,9 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
   const [returnSchedules, setReturnSchedules] = useState<TrainSchedule[]>([]);
   const [arrivalPeriod, setArrivalPeriod] = useState<SchedulePeriod>('all');
   const [returnPeriod, setReturnPeriod] = useState<SchedulePeriod>('all');
-  const [arrivalSelected, setArrivalSelected] = useState<TrainSchedule | null>(null);
-  const [returnSelected, setReturnSelected] = useState<TrainSchedule | null>(null);
+  const arrivalSelected = value.arrivalTrain;
+  const returnSelected = value.returnTrain;
+  const requestVersions = useRef({ arrival: 0, return: 0 });
   const [openSchedule, setOpenSchedule] = useState<'arrival' | 'return' | null>(null);
   const [arrivalLoading, setArrivalLoading] = useState(false);
   const [returnLoading, setReturnLoading] = useState(false);
@@ -298,13 +308,31 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
     return () => { active = false; };
   }, []);
 
+  function invalidateSearch(direction: 'arrival' | 'return') {
+    requestVersions.current[direction] += 1;
+    if (direction === 'arrival') setArrivalLoading(false);
+    else setReturnLoading(false);
+    setOpenSchedule(null);
+  }
+
+  function changeMode(direction: 'arrival' | 'return', manual: boolean) {
+    invalidateSearch(direction);
+    if (direction === 'arrival') {
+      setArrivalError('');
+      onChange({ ...value, arrivalTrain: null, arrivalPlace: manual ? value.arrivalPlace : '', arrivalAt: manual ? value.arrivalAt : '' });
+    } else {
+      setReturnError('');
+      onChange({ ...value, returnTrain: null, departurePlace: manual ? value.departurePlace : '', departureAt: manual ? value.departureAt : '' });
+    }
+  }
+
   function changeStation(direction: 'arrival' | 'return', selection: StationSelection) {
+    invalidateSearch(direction);
     const outbound = direction === 'arrival';
     const selected = outbound ? arrivalSelected : returnSelected;
     if (outbound) {
       setArrivalDeparture(selection);
       setArrivalSchedules([]);
-      setArrivalSelected(null);
       setArrivalPeriod('all');
       setArrivalError('');
       if (openSchedule === 'arrival') setOpenSchedule(null);
@@ -312,7 +340,6 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
     } else {
       setReturnDestination(selection);
       setReturnSchedules([]);
-      setReturnSelected(null);
       setReturnPeriod('all');
       setReturnError('');
       if (openSchedule === 'return') setOpenSchedule(null);
@@ -321,13 +348,13 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
   }
 
   function changeDaejeonStation(direction: 'arrival' | 'return', selection: StationSelection, station?: TrainStation) {
+    invalidateSearch(direction);
     const outbound = direction === 'arrival';
     const selected = outbound ? arrivalSelected : returnSelected;
     if (outbound) {
       setArrivalDaejeonStation(selection);
       setArrivalDaejeonStationName(station?.stationName ?? '');
       setArrivalSchedules([]);
-      setArrivalSelected(null);
       setArrivalPeriod('all');
       setArrivalError('');
       if (openSchedule === 'arrival') setOpenSchedule(null);
@@ -336,7 +363,6 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
       setReturnDaejeonStation(selection);
       setReturnDaejeonStationName(station?.stationName ?? '');
       setReturnSchedules([]);
-      setReturnSelected(null);
       setReturnPeriod('all');
       setReturnError('');
       if (openSchedule === 'return') setOpenSchedule(null);
@@ -359,17 +385,16 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
       else setReturnError(message);
       return;
     }
+    const version = ++requestVersions.current[direction];
     setOpenSchedule(direction);
     if (outbound) {
       setArrivalLoading(true);
       setArrivalError('');
-      setArrivalSelected(null);
       setArrivalPeriod('all');
       setArrivalSchedules([]);
     } else {
       setReturnLoading(true);
       setReturnError('');
-      setReturnSelected(null);
       setReturnPeriod('all');
       setReturnSchedules([]);
     }
@@ -377,6 +402,7 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
       const result = outbound
         ? await getSchedulesToDaejeon(stationId, date)
         : await getSchedulesFromDaejeon(stationId, date);
+      if (requestVersions.current[direction] !== version) return;
       const matchingSchedules = result.filter((schedule) => matchesStationName(
         outbound ? schedule.arrivalStation : schedule.departureStation,
         daejeonStationName,
@@ -384,20 +410,22 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
       if (outbound) setArrivalSchedules(matchingSchedules);
       else setReturnSchedules(matchingSchedules);
     } catch (error) {
+      if (requestVersions.current[direction] !== version) return;
       setOpenSchedule(null);
       const message = error instanceof Error ? error.message : '시간표를 불러오지 못했습니다.';
       if (outbound) setArrivalError(message);
       else setReturnError(message);
     } finally {
-      if (outbound) setArrivalLoading(false);
-      else setReturnLoading(false);
+      if (requestVersions.current[direction] === version) {
+        if (outbound) setArrivalLoading(false);
+        else setReturnLoading(false);
+      }
     }
   }
 
   function choose(direction: 'arrival' | 'return', schedule: TrainSchedule) {
     if (direction === 'arrival') {
       const train = selectedTrain(schedule, outboundDate);
-      setArrivalSelected(schedule);
       setOpenSchedule(null);
       setArrivalError('');
       onChange({
@@ -408,7 +436,6 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
       });
     } else {
       const train = selectedTrain(schedule, returnDate);
-      setReturnSelected(schedule);
       setOpenSchedule(null);
       setReturnError('');
       onChange({
@@ -421,11 +448,11 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
   }
 
   function changeDate(direction: 'arrival' | 'return', date: string) {
+    invalidateSearch(direction);
     if (direction === 'arrival') {
       if (openSchedule === 'arrival') setOpenSchedule(null);
       setOutboundDate(date);
       setArrivalSchedules([]);
-      setArrivalSelected(null);
       setArrivalPeriod('all');
       setArrivalError('');
       onChange({
@@ -437,7 +464,6 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
       if (openSchedule === 'return') setOpenSchedule(null);
       setReturnDate(date);
       setReturnSchedules([]);
-      setReturnSelected(null);
       setReturnPeriod('all');
       setReturnError('');
       onChange({
@@ -517,12 +543,14 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
 
   return (
     <section className="form-section transport-section">
-      <div className="form-heading"><b>01</b><div><h2>왕복 교통편</h2><p>시간표 조회는 운행 정보만 제공합니다. 잔여 좌석 확인과 승차권 예매는 지원하지 않아요.</p></div></div>
+      <div className="form-heading"><b>01</b><div><h2>이동 일정 <small className="section-requirement">필수</small></h2><p>대전에 도착하는 시간과 돌아가는 시간을 정해 주세요. 열차 조회는 예매 기능이 아니에요.</p></div></div>
       {citiesLoading && <p className="inline-note">열차 역 목록을 불러오는 중이에요.</p>}
       {citiesError && <p className="inline-warning" role="status">{citiesError} 교통편은 직접 입력할 수 있어요.</p>}
       <div className="transport-grid">
         <TransportCard
-          title="대전 도착"
+          title="가는 편"
+          validationErrors={[errors.arrivalPlace, errors.arrivalAt].filter((item): item is string => !!item)}
+          onModeChange={(manual) => changeMode('arrival', manual)}
           direction="arrival" cities={originCities} daejeonCities={daejeonCities}
           stations={originStations} daejeonStations={daejeonStations} stationsLoading={citiesLoading}
           station={arrivalDeparture} daejeonStation={arrivalDaejeonStation}
@@ -533,13 +561,15 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
           schedules={options('arrival', arrivalSchedules, arrivalSelected, arrivalPeriod, setArrivalPeriod)}
           scheduleDialogOpen={openSchedule === 'arrival'} onCloseScheduleDialog={() => setOpenSchedule(null)}
           selected={arrivalSelected}
-          placeLabel="대전 도착역" timeLabel="대전 도착 시각"
+          placeLabel="도착 장소" timeLabel="도착 시각"
           place={value.arrivalPlace} time={timeValue(value.arrivalAt)}
           onPlaceChange={(arrivalPlace) => onChange({ ...value, arrivalPlace, arrivalTrain: null })}
           onTimeChange={(time) => onChange({ ...value, arrivalAt: combineDateAndTime(outboundDate, time), arrivalTrain: null })}
         />
         <TransportCard
-          title="대전 출발"
+          title="돌아오는 편"
+          validationErrors={[errors.departurePlace, errors.departureAt].filter((item): item is string => !!item)}
+          onModeChange={(manual) => changeMode('return', manual)}
           direction="return" cities={originCities} daejeonCities={daejeonCities}
           stations={originStations} daejeonStations={daejeonStations} stationsLoading={citiesLoading}
           station={returnDestination} daejeonStation={returnDaejeonStation}
@@ -550,7 +580,7 @@ export function TrainJourneyPicker({ gameDate, value, onChange }: Props) {
           schedules={options('return', returnSchedules, returnSelected, returnPeriod, setReturnPeriod)}
           scheduleDialogOpen={openSchedule === 'return'} onCloseScheduleDialog={() => setOpenSchedule(null)}
           selected={returnSelected}
-          placeLabel="대전 출발 장소" timeLabel="대전 출발 시각"
+          placeLabel="귀가 출발 장소" timeLabel="귀가 출발 시각"
           place={value.departurePlace} time={timeValue(value.departureAt)}
           onPlaceChange={(departurePlace) => onChange({ ...value, departurePlace, returnTrain: null })}
           onTimeChange={(time) => onChange({ ...value, departureAt: combineDateAndTime(returnDate, time), returnTrain: null })}

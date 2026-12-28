@@ -85,6 +85,16 @@ export function candidateToCoursePlace(candidate: CoursePlaceCandidate): CourseP
   };
 }
 
+export function isCandidateInCourse(places: Pick<CoursePlace, 'id'>[], candidate: Pick<CoursePlaceCandidate, 'provider' | 'externalId'>): boolean {
+  // Planning saves raw Kakao IDs or recommendation IDs; editing saves provider-prefixed IDs.
+  const ids = new Set([
+    `${candidate.provider}-${candidate.externalId}`,
+    `recommended-${candidate.provider.toLowerCase()}-${candidate.externalId}`,
+  ]);
+  if (candidate.provider === 'KAKAO') ids.add(candidate.externalId);
+  return places.some((place) => ids.has(place.id));
+}
+
 export function recalculateMapPositions(places: CoursePlace[]): CoursePlace[] {
   const positions = createPositions(places);
   return places.map((place, index) => ({ ...place, position: positions[index] ?? { x: 50, y: 50 } }));

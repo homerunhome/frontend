@@ -1,3 +1,5 @@
+import { saveItinerary } from '../../api/itineraryPersistence';
+import type { SavedItinerary } from '../../api/itineraryPersistence';
 import { request } from '../../api/http';
 
 export type TravelMode = 'CAR' | 'WALK' | 'PUBLIC_TRANSIT';
@@ -196,28 +198,16 @@ export function createItinerary(body: ItineraryRequest): Promise<Itinerary> {
   });
 }
 
-export function generateItinerary(body: GenerateItineraryRequest): Promise<Itinerary> {
-  return request<Itinerary>('/api/itineraries/generate/optimized', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+export function generateItinerary(body: GenerateItineraryRequest): Promise<SavedItinerary> {
+  return saveItinerary('/api/itineraries/generate/optimized', 'POST', body);
 }
 
-export function updateItineraryPlaces(id: number, body: EditItineraryPlacesRequest): Promise<Itinerary> {
-  return request<Itinerary>(`/api/itineraries/${id}/places`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+export function updateItineraryPlaces(id: number, body: EditItineraryPlacesRequest): Promise<SavedItinerary> {
+  return saveItinerary(`/api/itineraries/${id}/places`, 'PUT', body);
 }
 
-export function updateItineraryPlan(id: number, body: EditItineraryPlanRequest): Promise<Itinerary> {
-  return request<Itinerary>(`/api/itineraries/${id}/plan`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+export function updateItineraryPlan(id: number, body: EditItineraryPlanRequest): Promise<SavedItinerary> {
+  return saveItinerary(`/api/itineraries/${id}/plan`, 'PUT', body);
 }
 
 export type Coordinate = { latitude: number; longitude: number };
