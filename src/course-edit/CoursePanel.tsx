@@ -17,7 +17,7 @@ export function CoursePanel({ places, selectedPlaceId, travelMinutes, departureL
   return (
     <div className="panel-content course-panel">
       <div className="panel-heading">
-        <div><h1>코스 수정</h1><p>백엔드에 저장된 순서대로 장소를 표시합니다.</p></div>
+        <div><h1>코스 수정</h1><p>방문 순서와 머무를 시간을 조정해 보세요.</p></div>
         <button className="button button--dark" type="button" onClick={onExplore}>+ 장소 추가</button>
       </div>
 
@@ -56,7 +56,7 @@ export function CoursePanel({ places, selectedPlaceId, travelMinutes, departureL
         </ol>
       )}
 
-      <div className="return-ticket"><span>일정 종료</span><strong>{departureLabel}</strong><small>일정 조회 API의 출발 장소와 시각입니다.</small></div>
+      <div className="return-ticket"><span>돌아가는 일정</span><strong>{departureLabel}</strong></div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getCoursePlaceCandidates, getTourismContentDetail } from '../api/client';
 import type { CandidateCategory, Coordinate, CoursePlaceCandidate, DaejeonHotspot, ExploreScope, ItineraryResponse, TourismContentDetail } from '../api/types';
 import type { CoursePlace } from './types';
+import { isCandidateInCourse } from './coursePlaces';
 
 type ExplorePanelProps = {
   itinerary: ItineraryResponse;
@@ -86,8 +87,6 @@ export function ExplorePanel({ itinerary, coursePlaces, onAddPlace }: ExplorePan
     return () => controller.abort();
   }, [search]);
 
-  const coursePlaceIds = useMemo(() => new Set(coursePlaces.map((place) => place.id)), [coursePlaces]);
-
   function selectScope(index: number) {
     const nextScope = scopes[index];
     if (nextScope?.value !== 'CURRENT_LOCATION') {
@@ -154,7 +153,7 @@ export function ExplorePanel({ itinerary, coursePlaces, onAddPlace }: ExplorePan
 
   return (
     <div className="panel-content explore-panel">
-      <div className="panel-heading panel-heading--stacked"><div><h1>장소 찾기</h1><p>백엔드 통합 장소 후보 API의 결과를 표시합니다.</p></div></div>
+      <div className="panel-heading panel-heading--stacked"><div><h1>장소 찾기</h1><p>원정 코스에 들르고 싶은 장소를 찾아보세요.</p></div></div>
 
       <div className="search-box">
         <label htmlFor="place-search">장소 이름 또는 키워드</label>
@@ -168,7 +167,7 @@ export function ExplorePanel({ itinerary, coursePlaces, onAddPlace }: ExplorePan
         <legend>검색 위치</legend>
         <div className="chip-list">
           {scopes.map((item, index) => (
-            <button key={`${item.value}-${item.hotspot ?? ''}`} className={scopeIndex === index ? 'filter-chip is-active' : 'filter-chip'} type="button" disabled={item.value === 'COURSE_NEARBY' && coursePoints.length === 0} onClick={() => selectScope(index)}>{item.label}</button>
+            <button key={`${item.value}-${item.hotspot ?? ''}`} className={scopeIndex === index ? 'filter-chip is-active' : 'filter-chip'} type="button" aria-pressed={scopeIndex === index} disabled={item.value === 'COURSE_NEARBY' && coursePoints.length === 0} onClick={() => selectScope(index)}>{item.label}</button>
           ))}
         </div>
       </fieldset>
@@ -176,7 +175,7 @@ export function ExplorePanel({ itinerary, coursePlaces, onAddPlace }: ExplorePan
       <fieldset className="filter-group">
         <legend>장소 종류</legend>
         <div className="chip-list">
-          {categories.map((item) => <button key={item.value} className={category === item.value ? 'filter-chip is-active' : 'filter-chip'} type="button" onClick={() => setCategory(item.value)}>{item.label}</button>)}
+          {categories.map((item) => <button key={item.value} className={category === item.value ? 'filter-chip is-active' : 'filter-chip'} type="button" aria-pressed={category === item.value} onClick={() => setCategory(item.value)}>{item.label}</button>)}
         </div>
       </fieldset>
 
@@ -194,7 +193,7 @@ export function ExplorePanel({ itinerary, coursePlaces, onAddPlace }: ExplorePan
         <ul className="result-list">
           {candidates.map((place) => {
             const id = `${place.provider}-${place.externalId}`;
-            const isAdded = coursePlaceIds.has(id);
+            const isAdded = isCandidateInCourse(coursePlaces, place);
             return (
               <li key={id} className="result-item">
                 <div className="result-thumbnail" aria-hidden="true">

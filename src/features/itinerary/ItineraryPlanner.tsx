@@ -7,11 +7,14 @@ import { TrainJourneyPicker } from '../trains/TrainJourneyPicker';
 import type { JourneyInput } from '../trains/TrainJourneyPicker';
 import { stationNameForDisplay } from '../trains/stationName';
 import type { Game } from '../games/api';
+import { validateJourney } from '../../itinerary/journeyValidation';
+import { SaveResultUnknownError } from '../../api/itineraryPersistence';
+import { useUnsavedChanges } from '../../itinerary/useUnsavedChanges';
 
 type Props = {
   game: Game;
   onCancel: () => void;
-  onSaved: (itinerary: Itinerary) => void;
+  onSaved: (itinerary: Pick<Itinerary, 'id'>) => void;
 };
 
 type PlaceDraft = {
@@ -156,8 +159,14 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
   const [hasMorePlaces, setHasMorePlaces] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveResultUnknown, setSaveResultUnknown] = useState(false);
   const [savingMessage, setSavingMessage] = useState('일정을 저장하는 중…');
   const placeDialogRef = useRef<HTMLDialogElement>(null);
+  const [attempted, setAttempted] = useState(false);
+  const journeyErrors = attempted ? validateJourney(journey) : {};
+  const dirty = !!(journey.arrivalPlace || journey.arrivalAt || journey.departurePlace || journey.departureAt || preferences.length || places.length || travelMode !== 'PUBLIC_TRANSIT');
+  const { confirmDiscard, allowLeave } = useUnsavedChanges(dirty);
+  const journeyLabel = (place: string, time: string) => place && time ? `${place} · ${time.slice(5, 10).replace('-', '/')} ${time.slice(11, 16)}` : '아직 입력하지 않았어요';
 
   useEffect(() => {
     const dialog = placeDialogRef.current;
@@ -244,15 +253,25 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+    if (saveResultUnknown && !window.confirm('앞선 요청이 저장됐을 수 있어요. 다시 저장하면 같은 일정이 생길 수 있습니다. 그래도 다시 저장할까요?')) return;
     setError('');
     const arrivalStation = journey.arrivalTrain?.arrivalStation.trim();
     const arrivalPlace = arrivalStation
       ? stationNameForDisplay(arrivalStation)
       : journey.arrivalPlace.trim();
-    if (!arrivalPlace || !journey.arrivalAt || !journey.departurePlace.trim() || !journey.departureAt) {
-      setError('대전 도착·출발 장소와 시각을 모두 입력해 주세요.');
+    setAttempted(true);
+    const errors = validateJourney({ ...journey, arrivalPlace });
+    if (Object.keys(errors).length) {
+      const direction = errors.arrivalPlace || errors.arrivalAt ? 'arrival' : 'return';
+      requestAnimationFrame(() => {
+        const section = document.getElementById(`transport-${direction}`);
+        section?.focus();
+        section?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
       return;
     }
+    if (!event.currentTarget.reportValidity()) return;
     if (places.some((place) => !place.name.trim())) {
       setError('장소명을 입력하거나 빈 장소를 삭제해 주세요.');
       return;
@@ -261,6 +280,7 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
       setError('자동 코스에는 장소를 최대 8곳까지 추가할 수 있어요.');
       return;
     }
+    setSaveResultUnknown(false);
     setSaving(true);
     try {
       setSavingMessage('출발지와 장소 좌표를 확인하는 중…');
@@ -345,8 +365,10 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
         places: plannedCandidates,
         travelTimes: plannedTravelTimes,
       });
+      allowLeave();
       onSaved(itinerary);
     } catch (cause) {
+      setSaveResultUnknown(cause instanceof SaveResultUnknownError);
       setError(cause instanceof Error ? cause.message : '원정 일정을 저장하지 못했습니다.');
     } finally {
       setSaving(false);
@@ -355,14 +377,14 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
 
   return (
     <section className="planner-page">
-      <button className="back-link" type="button" onClick={onCancel}>← 경기 목록으로</button>
-      <article className="planner-game-ticket" aria-label="선택한 경기 티켓">
+      <button className="back-link" type="button" disabled={saving} onClick={() => { if (confirmDiscard()) onCancel(); }}>← 경기 목록으로</button>
+      <div className="section-heading"><div><h1>원정 계획</h1><p>왕복 이동 시간만 입력해도 시작할 수 있어요.</p></div></div>
+      <article className="planner-game-ticket" aria-label="선택한 경기">
         <div className="planner-ticket-match">
           <span className="planner-ticket-kicker">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 5.2c2.1 1.8 3.1 4 3.1 6.8S10.1 17 8 18.8M16 5.2c-2.1 1.8-3.1 4-3.1 6.8s1 5 3.1 6.8" /></svg>
-            AWAY GAME PASS
+            선택한 경기
           </span>
-          <h1 className="planner-ticket-teams"><span>{game.homeTeam}</span><small>VS</small><span>{game.awayTeam}</span></h1>
+          <h2 className="planner-ticket-teams"><span>{game.homeTeam}</span><small>vs</small><span>{game.awayTeam}</span></h2>
           <span className="planner-ticket-venue"><small>구장</small>{game.stadium}</span>
         </div>
         <div className="planner-ticket-date">
@@ -372,11 +394,12 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
         </div>
       </article>
 
-      <form className="planner-form" onSubmit={submit}>
-        <TrainJourneyPicker gameDate={game.gameDate} value={journey} onChange={setJourney} />
+      <form className="planner-form" onSubmit={submit} noValidate aria-busy={saving}>
+        <fieldset className="planner-fields" disabled={saving}>
+        <TrainJourneyPicker gameDate={game.gameDate} value={journey} onChange={setJourney} errors={journeyErrors} />
 
         <section className="form-section">
-          <div className="form-heading"><b>02</b><div><h2>어떤 하루를 보내고 싶나요?</h2><p>원하는 성향을 골라주세요. 여러 개 선택할 수 있어요.</p></div></div>
+          <div className="form-heading"><b>02</b><div><h2>취향으로 장소 추천 <small className="section-requirement">선택</small></h2><p>고른 취향에 맞는 장소를 경기 전 여유 시간에 맞춰 코스에 추가해요. 건너뛰어도 괜찮아요.</p></div></div>
           <div className="preference-grid">{PREFERENCES.map((item) => {
             const checked = preferences.includes(item.value);
             return (
@@ -388,7 +411,7 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
         </section>
 
         <section className="form-section">
-          <div className="form-heading"><b>03</b><div><h2>가보고 싶은 장소</h2><p>선택한 장소는 실제 이동시간에 맞춰 순서를 계산해요.</p></div></div>
+          <div className="form-heading"><b>03</b><div><h2>직접 고른 장소 <small className="section-requirement">선택</small></h2><p>꼭 들르고 싶은 곳이 있다면 추가해 주세요. 최대 8곳까지 가능해요.</p></div></div>
           <label className="field travel-mode-field"><span>장소 간 이동수단</span>
             <select value={travelMode} onChange={(event) => setTravelMode(event.target.value as TravelMode)}>
               <option value="PUBLIC_TRANSIT">대중교통</option>
@@ -396,17 +419,17 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
               <option value="CAR">자동차</option>
             </select>
           </label>
-          <p className="course-order-note">선택한 장소는 실제 이동시간이 짧은 순서로 정렬됩니다. 한 장소당 체류시간은 기본 30분이며 조정할 수 있어요.</p>
+          <p className="course-order-note">이동시간을 고려해 방문 순서를 정해요. 장소별 체류 시간은 수정할 수 있어요.</p>
           {!places.length && (
             <div className="places-empty-state">
-              <p>카카오맵에서 장소를 찾아 원정 일정에 추가해 보세요.</p>
+              <p>추가한 장소가 없어요. 취향을 선택했다면 추천 장소로 코스를 만들어요.</p>
               <button className="button button-add" type="button" onClick={openPlaceSearch}>＋ 장소 추가</button>
             </div>
           )}
           <div className="place-list">{places.map((place, index) => (
             <div className="place-row" key={place.key}>
               <span>{String(index + 1).padStart(2, '0')}</span>
-              <label className="field"><span>장소명</span><input value={place.name} onChange={(event) => setPlaces((current) => current.map((item) => item.key === place.key ? { ...item, name: event.target.value, placeId: null, latitude: null, longitude: null, placeUrl: null } : item))} placeholder="예: 성심당 본점" /></label>
+              <label className="field"><span>장소명</span><input value={place.name} onChange={(event) => setPlaces((current) => current.map((item) => item.key === place.key ? { ...item, name: event.target.value, placeId: null, latitude: null, longitude: null, placeUrl: null } : item))} placeholder="예: 성심당 본점" required /></label>
               <label className="field"><span>주소 (선택)</span><input value={place.address} onChange={(event) => setPlaces((current) => current.map((item) => item.key === place.key ? { ...item, address: event.target.value, placeId: null, latitude: null, longitude: null, placeUrl: null } : item))} placeholder="주소를 입력해 주세요" /></label>
               <label className="field stay-duration-field"><span>체류 시간</span><span className="number-field"><input type="number" min="0" max="1440" step="15" value={place.stayDurationMinutes} onChange={(event) => setPlaces((current) => current.map((item) => item.key === place.key ? { ...item, stayDurationMinutes: Number(event.target.value) } : item))} /><small>분</small></span></label>
               <button className="remove-place" type="button" aria-label={(index + 1) + '번째 장소 삭제'} onClick={() => setPlaces((current) => current.filter((item) => item.key !== place.key))}>×</button>
@@ -416,7 +439,18 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
         </section>
 
         {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="submit-row"><button className="button button-primary" type="submit" disabled={saving}>{saving ? savingMessage : '원정 일정 저장하기'} <span>↗</span></button></div>
+        <section className="plan-review" aria-labelledby="plan-review-heading">
+          <h2 id="plan-review-heading">이 일정으로 만들까요?</h2>
+          <dl>
+            <div><dt>대전 도착</dt><dd>{journeyLabel(journey.arrivalPlace, journey.arrivalAt)}</dd></div>
+            <div><dt>귀가 출발</dt><dd>{journeyLabel(journey.departurePlace, journey.departureAt)}</dd></div>
+            <div><dt>방문 장소</dt><dd>직접 선택 {places.length}곳{preferences.length ? ' + 취향에 맞는 추천 장소' : places.length ? '' : ' · 경기장으로 바로 이동'}</dd></div>
+          </dl>
+          <p>이동시간을 계산해 코스를 만들고 내 원정 기록에 저장해요. 저장 후에도 수정할 수 있어요.</p>
+          <div className="submit-row"><button className="button button-primary" type="submit" disabled={saving}>{saving ? '일정을 만드는 중…' : saveResultUnknown ? '다시 저장' : '일정 만들고 저장'}</button></div>
+          {saving && <p role="status">{savingMessage}</p>}
+        </section>
+        </fieldset>
       </form>
       <dialog
         ref={placeDialogRef}

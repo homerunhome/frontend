@@ -75,7 +75,7 @@ export function CourseMap({ places, selectedPlaceId, onSelectPlace }: CourseMapP
           route = new maps.Polyline({
             map,
             path,
-            strokeColor: '#27cbb3',
+            strokeColor: '#525866',
             strokeOpacity: 0.9,
             strokeStyle: 'shortdash',
             strokeWeight: 5,
@@ -122,7 +122,7 @@ export function CourseMap({ places, selectedPlaceId, onSelectPlace }: CourseMapP
   return (
     <div className="course-map">
       <div ref={containerRef} className="kakao-map-canvas" aria-label="카카오 코스 지도" />
-      {mapError && <div className="map-error" role="alert"><strong>지도를 표시하지 못했어요.</strong><span>{mapError}</span></div>}
+      {mapError && <div className="map-error" role="alert"><strong>지도를 표시하지 못했어요.</strong><span>방문 장소는 목록에서 확인하고 수정할 수 있어요.</span></div>}
       <button className="map-current" type="button" onClick={moveToCurrentLocation} disabled={isLocating}>
         {isLocating ? '위치 확인 중' : '현재 위치'}
       </button>

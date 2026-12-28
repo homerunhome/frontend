@@ -5,11 +5,13 @@ import { useItinerary } from '../api/useItinerary';
 import { resolveNamedLocation } from '../features/itinerary/routePlanning';
 import { formatDate, formatTime } from '../itinerary/format';
 import { stationNameForDisplay } from '../features/trains/stationName';
-import { candidateToCoursePlace, itineraryPlacesToCoursePlaces, recalculateMapPositions } from './coursePlaces';
+import { candidateToCoursePlace, isCandidateInCourse, itineraryPlacesToCoursePlaces, recalculateMapPositions } from './coursePlaces';
 import { CourseMap } from './CourseMap';
 import { CoursePanel } from './CoursePanel';
 import { ExplorePanel } from './ExplorePanel';
 import type { CoursePlace, PanelMode } from './types';
+import { SaveResultUnknownError } from '../api/itineraryPersistence';
+import { useUnsavedChanges } from '../itinerary/useUnsavedChanges';
 
 type RouteState = {
   travelMinutes: Record<string, number | null>;
@@ -64,21 +66,30 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
   const [panelMode, setPanelMode] = useState<PanelMode>('course');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saveResultUnknown, setSaveResultUnknown] = useState(false);
+  const [routeError, setRouteError] = useState('');
+  const [routeRetry, setRouteRetry] = useState(0);
+  const [savedCourse, setSavedCourse] = useState('');
+  const [mapOpen, setMapOpen] = useState(() => window.matchMedia('(min-width: 1000px)').matches);
+  const dirty = savedCourse !== '' && JSON.stringify(course) !== savedCourse;
+  const { leave, allowLeave } = useUnsavedChanges(dirty);
   const [boundaryCoordinates, setBoundaryCoordinates] = useState<{ arrival: Coordinate; stadium: Coordinate; departure: Coordinate } | null>(null);
-  const [routeState, setRouteState] = useState<RouteState>({ travelMinutes: {}, finalLegToStadiumMinutes: null, stadiumToDepartureMinutes: null, calculating: false });
+  const [routeState, setRouteState] = useState<RouteState>({ travelMinutes: {}, finalLegToStadiumMinutes: null, stadiumToDepartureMinutes: null, calculating: true });
 
   const travelMode: TravelMode = itinerary?.travelMode ?? 'PUBLIC_TRANSIT';
   const arrivalPlace = itinerary
-    ? stationNameForDisplay(itinerary.arrivalTrain?.arrivalStation ?? itinerary.arrivalPlace)
+    ? itinerary.arrivalTrain ? stationNameForDisplay(itinerary.arrivalTrain.arrivalStation) : itinerary.arrivalPlace
     : '';
   const departurePlace = itinerary
-    ? stationNameForDisplay(itinerary.returnTrain?.departureStation ?? itinerary.departurePlace)
+    ? itinerary.returnTrain ? stationNameForDisplay(itinerary.returnTrain.departureStation) : itinerary.departurePlace
     : '';
 
   useEffect(() => {
     if (!itinerary) return;
     const places = itineraryPlacesToCoursePlaces(itinerary.places);
     setCourse(places);
+    setSavedCourse(JSON.stringify(places));
     setSelectedPlaceId(places[0]?.id ?? 'ARRIVAL');
     document.title = `코스 수정 | ${itinerary.stadium}`;
   }, [itinerary]);
@@ -86,6 +97,9 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
   useEffect(() => {
     if (!itinerary) return;
     let active = true;
+    setBoundaryCoordinates(null);
+    setRouteError('');
+    setRouteState({ travelMinutes: {}, finalLegToStadiumMinutes: null, stadiumToDepartureMinutes: null, calculating: true });
     void Promise.all([
       resolveNamedLocation(arrivalPlace, '대전'),
       resolveNamedLocation(itinerary.stadium, '대전'),
@@ -93,14 +107,18 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
     ]).then(([arrival, stadium, departure]) => {
       if (active) setBoundaryCoordinates({ arrival, stadium, departure });
     }).catch((requestError: unknown) => {
-      if (active) setNotice(requestError instanceof Error ? requestError.message : '출발지와 경기장 위치를 확인하지 못했습니다.');
+      if (active) {
+        setRouteError(requestError instanceof Error ? requestError.message : '출발지와 경기장 위치를 확인하지 못했어요.');
+        setRouteState((current) => ({ ...current, calculating: false }));
+      }
     });
     return () => { active = false; };
-  }, [arrivalPlace, departurePlace, itinerary]);
+  }, [arrivalPlace, departurePlace, itinerary, routeRetry]);
 
   useEffect(() => {
     if (!boundaryCoordinates) return;
     const controller = new AbortController();
+    setRouteError('');
     setRouteState((current) => ({ ...current, calculating: true }));
 
     const calculate = async () => {
@@ -124,6 +142,9 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
         getTravelTime(boundaryCoordinates.stadium, boundaryCoordinates.departure, travelMode, controller.signal).then((value) => Math.ceil(value.durationSeconds / 60)).catch(() => null),
       ]);
       if (!controller.signal.aborted) {
+        if (entries.some(([, minutes]) => minutes === null) || finalLeg === null || departureLeg === null) {
+          setRouteError('일부 구간의 이동시간을 확인하지 못했어요. 변경 내용은 유지되니 다시 계산해 주세요.');
+        }
         setRouteState({
           travelMinutes: Object.fromEntries(entries),
           finalLegToStadiumMinutes: finalLeg,
@@ -158,7 +179,7 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
 
   function addPlace(candidate: Parameters<typeof candidateToCoursePlace>[0]) {
     const place = candidateToCoursePlace(candidate);
-    if (course.some((coursePlace) => coursePlace.id === place.id)) {
+    if (isCandidateInCourse(course, candidate)) {
       setNotice('이미 코스에 포함된 장소예요.');
       return;
     }
@@ -198,20 +219,22 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
   }
 
   async function saveCourse() {
-    if (!itinerary) return;
+    if (!itinerary || saving) return;
+    setSaveError('');
+    setSaveResultUnknown(false);
     const missingCoordinate = course.find((place) => coordinateOf(place) === null);
     const missingTravelTime = course.find((place) => routeState.travelMinutes[place.id] == null);
     if (!boundaryCoordinates || routeState.finalLegToStadiumMinutes == null || routeState.stadiumToDepartureMinutes == null) {
-      setNotice('출발지와 경기장 이동시간을 계산한 뒤 저장할 수 있어요.');
+      setSaveError('출발지와 경기장 이동시간을 계산한 뒤 저장할 수 있어요.');
       return;
     }
     if (missingCoordinate || missingTravelTime) {
-      setNotice('좌표 또는 이동시간을 확인할 수 없는 장소가 있어요.');
+      setSaveError('좌표 또는 이동시간을 확인할 수 없는 장소가 있어요.');
       return;
     }
     setSaving(true);
     try {
-      const updated = await updateItineraryPlaces(itinerary.id, {
+      await updateItineraryPlaces(itinerary.id, {
         stadiumEntryBufferMinutes: itinerary.stadiumEntryBufferMinutes ?? 30,
         finalLegToStadiumMinutes: routeState.finalLegToStadiumMinutes,
         stadiumToDepartureMinutes: routeState.stadiumToDepartureMinutes,
@@ -230,43 +253,36 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
           mustVisit: place.mustVisit,
         })),
       });
-      setCourse(itineraryPlacesToCoursePlaces(updated.places));
-      setNotice('변경한 방문 순서와 이동시간을 저장했어요.');
+      allowLeave();
+      window.location.assign(`/itineraries/${itineraryId}?updated=1`);
     } catch (requestError) {
-      setNotice(requestError instanceof Error ? requestError.message : '코스를 저장하지 못했습니다.');
+      setSaveResultUnknown(requestError instanceof SaveResultUnknownError);
+      setSaveError(requestError instanceof Error ? requestError.message : '코스를 저장하지 못했어요. 변경 내용은 유지됩니다.');
     } finally {
       setSaving(false);
     }
   }
 
-  const leaveEditor = () => window.location.assign(`/itineraries/${itineraryId}`);
+  const leaveEditor = () => leave(`/itineraries/${itineraryId}`);
 
   return (
     <div className="course-editor-shell">
       <header className="topbar">
         <div className="topbar__lead">
-          <button className="text-button text-button--back" type="button" onClick={leaveEditor} aria-label="일정 상세로 돌아가기"><span aria-hidden="true">←</span>내 원정</button>
+          <button className="text-button text-button--back" type="button" disabled={saving} onClick={leaveEditor} aria-label="일정 상세로 돌아가기"><span aria-hidden="true">←</span>내 원정</button>
           <div className="topbar__title"><strong>{itinerary.stadium} 원정</strong><span>{formatDate(itinerary.gameDate)} · {itinerary.homeTeam} vs {itinerary.awayTeam}</span></div>
         </div>
         <div className="topbar__actions">
-          <button className="button button--secondary" type="button" onClick={leaveEditor}>취소</button>
-          <button className="button button--primary" type="button" disabled={saving || routeState.calculating} onClick={() => void saveCourse()}>{saving ? '저장 중' : routeState.calculating ? '경로 계산 중' : '변경 저장'}</button>
+          <button className="button button--secondary" type="button" disabled={saving} onClick={leaveEditor}>취소</button>
+          <button className="button button--primary" type="button" disabled={!dirty || saving || routeState.calculating || !!routeError} onClick={() => void saveCourse()}>{saving ? '저장 중' : routeState.calculating ? '경로 계산 중' : '저장하고 일정 보기'}</button>
         </div>
       </header>
 
-      <main className="editor-layout">
-        <section className="map-section" aria-label={`${itinerary.stadium} 원정 코스 지도`}>
-          <div className="trip-card">
-            <span className="trip-card__label">{formatDate(itinerary.gameDate)}</span>
-            <strong>{arrivalPlace} {formatTime(itinerary.arrivalAt)} 도착</strong>
-            <span>{itinerary.homeTeam} vs {itinerary.awayTeam} · {formatTime(itinerary.gameStartTime)} 경기</span>
-            <div className="trip-card__meta"><span>방문 {course.length}곳</span><span>{modeLabels[travelMode]}</span></div>
-          </div>
-          <CourseMap places={mapPlaces} selectedPlaceId={selectedPlaceId} onSelectPlace={setSelectedPlaceId} />
-          <div className="map-legend" aria-label="지도 범례"><span><i className="legend-dot legend-dot--station" />도착 장소</span><span><i className="legend-dot" />방문 장소</span><span><i className="legend-dot legend-dot--stadium" />경기장</span></div>
-        </section>
-
+      {saveError && <div className="form-error course-save-error" role="alert"><p>{saveError}</p>{saveResultUnknown && <button className="button button-secondary" type="button" onClick={leaveEditor}>저장된 일정 확인</button>}</div>}
+      {routeError && <div className="form-error course-save-error" role="alert"><p>{routeError}</p><button className="button button-secondary" type="button" disabled={saving || routeState.calculating} onClick={() => setRouteRetry((key) => key + 1)}>이동시간 다시 계산</button></div>}
+      <main className="editor-layout" inert={saving}>
         <aside className="side-panel" aria-label="코스 편집 패널">
+          <div className="course-context"><strong>{formatDate(itinerary.gameDate)} · {itinerary.homeTeam} vs {itinerary.awayTeam}</strong><span>{formatTime(itinerary.gameStartTime)} 경기 · {dirty ? '저장하지 않은 변경이 있어요' : '저장된 코스예요'}</span></div>
           <div className="panel-tabs" role="tablist" aria-label="편집 메뉴">
             <button className={panelMode === 'course' ? 'panel-tab is-active' : 'panel-tab'} type="button" role="tab" aria-selected={panelMode === 'course'} onClick={() => setPanelMode('course')}>방문 순서 <span>{course.length}</span></button>
             <button className={panelMode === 'explore' ? 'panel-tab is-active' : 'panel-tab'} type="button" role="tab" aria-selected={panelMode === 'explore'} onClick={() => setPanelMode('explore')}>장소 찾기</button>
@@ -277,7 +293,7 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
               selectedPlaceId={selectedPlaceId}
               travelMinutes={routeState.travelMinutes}
               travelModeLabel={modeLabels[travelMode]}
-            departureLabel={`${departurePlace} ${formatTime(itinerary.departureAt)} 출발`}
+              departureLabel={`${departurePlace} ${formatTime(itinerary.departureAt)} 출발`}
               onSelectPlace={setSelectedPlaceId}
               onMovePlace={movePlace}
               onRemovePlace={removePlace}
@@ -286,6 +302,10 @@ export function CourseEditPage({ itineraryId }: { itineraryId: number }) {
             />
           ) : <ExplorePanel itinerary={itinerary} coursePlaces={course} onAddPlace={addPlace} />}
         </aside>
+        <section className="map-section" aria-label="방문 장소 지도">
+          <button className="map-toggle" aria-expanded={mapOpen} aria-controls="course-map" onClick={() => setMapOpen((open) => !open)}>방문 장소 지도 <span>{mapOpen ? '접기 −' : '펼치기 +'}</span></button>
+          {mapOpen && <div className="course-map-body" id="course-map"><CourseMap places={mapPlaces} selectedPlaceId={selectedPlaceId} onSelectPlace={setSelectedPlaceId} /></div>}
+        </section>
       </main>
 
       {notice && <div className="toast" role="status"><span>{notice}</span><button type="button" onClick={() => setNotice('')} aria-label="알림 닫기">×</button></div>}

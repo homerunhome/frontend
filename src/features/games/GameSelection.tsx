@@ -4,7 +4,7 @@ import type { Game } from './api';
 
 type Props = { savedGameDates: string[]; onSelect: (game: Game) => void };
 
-const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 
 function dateKey(date: Date): string {
   const year = date.getFullYear();
@@ -32,15 +32,6 @@ function formatSelectedDate(value: string): string {
     day: 'numeric',
     weekday: 'long',
   }).format(parseDate(value));
-}
-
-function BaseballIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg className={`baseball-icon ${className}`.trim()} viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="11.5" />
-      <path d="M6 4c2.8 3 2.8 13 0 16M18 4c-2.8 3-2.8 13 0 16" />
-    </svg>
-  );
 }
 
 export function GameSelection({ savedGameDates, onSelect }: Props) {
@@ -91,7 +82,7 @@ export function GameSelection({ savedGameDates, onSelect }: Props) {
     year: 'numeric',
     month: 'long',
   }).format(visibleMonth);
-  const offset = new Date(year, month, 1).getDay();
+  const offset = (new Date(year, month, 1).getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cellCount = Math.ceil((offset + daysInMonth) / 7) * 7;
   const calendarCells = Array.from({ length: cellCount }, (_, index) => {
@@ -109,8 +100,8 @@ export function GameSelection({ savedGameDates, onSelect }: Props) {
   return (
     <>
       <section className="calendar-intro" aria-labelledby="games-heading">
-        <h1 id="games-heading">경기 있는 날을 골라볼까요?</h1>
-        <p>경기 날짜를 선택하고, 그날의 원정 일정을 등록해 보세요.</p>
+        <h1 id="games-heading">경기 일정</h1>
+        <p>경기를 고르고 원정 일정을 계획해 보세요.</p>
       </section>
 
       {loading && <div className="state-panel" role="status"><span className="spinner" /> 경기 일정을 불러오고 있어요.</div>}
@@ -166,7 +157,6 @@ export function GameSelection({ savedGameDates, onSelect }: Props) {
                     aria-pressed={selectedDate === key}
                     onClick={() => setSelectedDate(key)}
                   >
-                    {hasSavedItinerary && <BaseballIcon className="calendar-day-baseball" />}
                     <span className="calendar-day-number">{day}</span>
                   </button>
                 );
@@ -174,7 +164,7 @@ export function GameSelection({ savedGameDates, onSelect }: Props) {
             </div>
             <div className="calendar-legend">
               <span className="calendar-legend-item"><span className="calendar-game-day-swatch" aria-hidden="true" />경기 있는 날</span>
-              <span className="calendar-legend-item"><BaseballIcon />내 일정 등록일</span>
+              {savedGameDates.length > 0 && <span className="calendar-legend-item"><span className="calendar-saved-day-swatch" aria-hidden="true" />내 일정 등록일</span>}
             </div>
           </div>
 
@@ -182,25 +172,24 @@ export function GameSelection({ savedGameDates, onSelect }: Props) {
             {games.length === 0 ? (
               <div className="calendar-selection-prompt">
                 <strong>등록된 경기가 아직 없어요</strong>
-                <p>백엔드 DB에 일정을 추가하면 경기 날짜가 달력에 표시됩니다.</p>
+                <p>경기 일정이 등록되면 이곳에서 확인할 수 있어요.</p>
               </div>
             ) : selectedDate ? (
               <>
                 <div className="selection-heading">
                   <h2>{formatSelectedDate(selectedDate)}</h2>
-                  <p>{selectedGames.length > 0 ? `${selectedGames.length}개의 경기가 있어요.` : '이 날은 예정된 경기가 없어요.'}</p>
                 </div>
                 {selectedGames.length > 0 ? (
                   <div className="calendar-game-list">
                     {selectedGames.map((game) => (
-                      <button className="calendar-game-card" key={game.gameId} type="button" onClick={() => onSelect(game)}>
+                      <article className="calendar-game-card" key={game.gameId}>
                         <span className="calendar-game-time">{formatTime(game.gameStartTime)}</span>
                         <span className="calendar-game-details">
-                          <strong>{game.homeTeam}<small>VS</small>{game.awayTeam}</strong>
-                          <span>{game.city} · {game.stadium}</span>
-                          <b>이 경기로 일정 등록 <i aria-hidden="true">→</i></b>
+                          <strong>{game.homeTeam}<small>vs</small>{game.awayTeam}</strong>
+                          <span>{game.stadium}</span>
                         </span>
-                      </button>
+                        <button className="button button-primary" type="button" aria-label={`${game.homeTeam} 대 ${game.awayTeam} ${formatTime(game.gameStartTime)} 일정 만들기`} onClick={() => onSelect(game)}>일정 만들기</button>
+                      </article>
                     ))}
                   </div>
                 ) : (

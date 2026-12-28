@@ -105,14 +105,16 @@ export async function collectOptimizedTravelTimes(
 
   const minutes = new Array<number | null>(pairs.length);
   let nextIndex = 0;
+  let failed = false;
   const workers = Array.from({ length: Math.min(6, pairs.length) }, async () => {
-    while (nextIndex < pairs.length) {
+    while (!failed && nextIndex < pairs.length) {
       const index = nextIndex++;
       const pair = pairs[index];
       try {
         minutes[index] = await getTravelMinutes(pair.origin, pair.destination, mode);
       } catch (error) {
         if (!(error instanceof ApiRequestError) || error.status !== 404 || error.code !== 'ROUTE_NOT_FOUND') {
+          failed = true;
           throw error;
         }
         minutes[index] = null;
