@@ -1,6 +1,6 @@
-import { saveItinerary } from '../../api/itineraryPersistence';
+import { saveItinerary } from '../../api/itineraryPersistence.ts';
 import type { SavedItinerary } from '../../api/itineraryPersistence';
-import { request } from '../../api/http';
+import { request } from '../../api/http.ts';
 
 export type TravelMode = 'CAR' | 'WALK' | 'PUBLIC_TRANSIT';
 
@@ -236,6 +236,14 @@ export async function getTravelMinutes(
 
 export function getItinerary(id: number): Promise<Itinerary> {
   return request<Itinerary>('/api/itineraries/' + id);
+}
+
+export type ItinerarySummary = Pick<Itinerary,
+  'id' | 'gameDate' | 'gameStartTime' | 'stadium' | 'homeTeam' | 'awayTeam' | 'arrivalPlace' | 'arrivalAt'
+> & { arrivalStation: string | null };
+
+export function getItineraries(): Promise<ItinerarySummary[]> {
+  return request<ItinerarySummary[]>('/api/itineraries', { cache: 'no-store' });
 }
 
 export function searchPlaces(keyword: string, page = 1, size = 15): Promise<PlaceSearchResponse> {

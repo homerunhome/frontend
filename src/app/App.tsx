@@ -4,48 +4,41 @@ import type { Game } from '../features/games/api';
 import { CourseEditorRoute, ItineraryDetailRoute } from '../features/itinerary/CourseEditorRoute';
 import { ItineraryPlanner } from '../features/itinerary/ItineraryPlanner';
 import { SavedItineraries } from '../features/itinerary/SavedItineraries';
-import { getItinerary } from '../features/itinerary/api';
-import type { Itinerary } from '../features/itinerary/api';
-import { loadItineraryIds, rememberItineraryId, removeItineraryId } from '../features/itinerary/storage';
+import { getItineraries } from '../features/itinerary/api';
+import type { Itinerary, ItinerarySummary } from '../features/itinerary/api';
 
 type Screen = 'games' | 'planner' | 'saved';
 
 function MainApp() {
   const [screen, setScreen] = useState<Screen>(() => new URLSearchParams(window.location.search).get('view') === 'saved' ? 'saved' : 'games');
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
-  const [savedIds, setSavedIds] = useState<number[]>(loadItineraryIds);
-  const [savedGameDates, setSavedGameDates] = useState<string[]>([]);
+  const [itineraries, setItineraries] = useState<ItinerarySummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [requestKey, setRequestKey] = useState(0);
+  const savedGameDates = [...new Set(itineraries.map((item) => item.gameDate))];
 
   useEffect(() => {
-    if (savedIds.length === 0) {
-      setSavedGameDates([]);
-      return;
-    }
-
     let active = true;
-    Promise.all(savedIds.map((id) => getItinerary(id).catch(() => null)))
+    setLoading(true);
+    setError('');
+    getItineraries()
       .then((result) => {
         if (!active) return;
-        const dates = result
-          .filter((item): item is Itinerary => item !== null)
-          .map((item) => item.gameDate);
-        setSavedGameDates([...new Set(dates)]);
-      });
+        setItineraries(result);
+      })
+      .catch(() => { if (active) setError('원정 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'); })
+      .finally(() => { if (active) setLoading(false); });
 
     return () => { active = false; };
-  }, [savedIds]);
+  }, [requestKey]);
 
   function handleSaved(result: Pick<Itinerary, 'id'>) {
-    rememberItineraryId(result.id);
     window.location.assign(`/itineraries/${result.id}?created=1`);
   }
 
-  function handleSavedSelection(result: Itinerary) {
+  function handleSavedSelection(result: ItinerarySummary) {
     window.location.assign(`/itineraries/${result.id}`);
-  }
-
-  function handleSavedRemoval(id: number) {
-    setSavedIds(removeItineraryId(id));
   }
 
   return (
@@ -62,7 +55,7 @@ function MainApp() {
       <main className="page-content">
         {screen === 'games' && <GameSelection savedGameDates={savedGameDates} onSelect={(game) => { setSelectedGame(game); setScreen('planner'); window.scrollTo(0, 0); }} />}
         {screen === 'planner' && selectedGame && <ItineraryPlanner key={selectedGame.gameId} game={selectedGame} onCancel={() => setScreen('games')} onSaved={handleSaved} />}
-        {screen === 'saved' && <SavedItineraries ids={savedIds} onSelect={handleSavedSelection} onRemove={handleSavedRemoval} onBrowseGames={() => setScreen('games')} />}
+        {screen === 'saved' && <SavedItineraries itineraries={itineraries} loading={loading} error={error} onRefresh={() => setRequestKey((key) => key + 1)} onSelect={handleSavedSelection} onBrowseGames={() => setScreen('games')} />}
       </main>
     </div>
   );
