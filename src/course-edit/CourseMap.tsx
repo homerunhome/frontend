@@ -50,13 +50,10 @@ export function CourseMap({ places, selectedPlaceId, onSelectPlace }: CourseMapP
 
           const marker = document.createElement('button');
           marker.type = 'button';
-          marker.className = `kakao-course-marker${selectedPlaceId === place.id ? ' is-selected' : ''}`;
+          marker.className = `kakao-course-marker${place.id === 'ARRIVAL' ? ' is-arrival' : ''}${selectedPlaceId === place.id ? ' is-selected' : ''}`;
           marker.setAttribute('aria-label', `${index + 1}번째 장소 ${place.name}`);
-          const number = document.createElement('span');
-          number.textContent = String(index + 1);
-          const label = document.createElement('strong');
-          label.textContent = place.name;
-          marker.append(number, label);
+          marker.setAttribute('aria-pressed', String(selectedPlaceId === place.id));
+          marker.textContent = String(index + 1).padStart(2, '0');
           marker.addEventListener('click', () => onSelectPlace(place.id));
 
           overlays.push(new maps.CustomOverlay({
