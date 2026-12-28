@@ -440,7 +440,7 @@ export function TrainJourneyPicker({ gameDate, value, onChange, errors = {} }: P
       setReturnError('');
       onChange({
         ...value,
-        departurePlace: schedule.departureStation,
+        departurePlace: stationNameForDisplay(schedule.departureStation),
         departureAt: train.departureAt,
         returnTrain: train,
       });
