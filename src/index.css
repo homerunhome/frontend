@@ -3,6 +3,7 @@
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", Pretendard, "Segoe UI", sans-serif;
   color: var(--ink); background: #fff; font-synthesis: none;
   text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  --page-gutter: 48px;
   --ink: #24272b; --muted: #686d76; --line: #e5e7eb; --paper: #fff; --canvas: #fff;
   --surface-muted: #f8f9fa; --surface-weak: #f0f1f3;
   --positive: #24272b; --positive-dark: #454950; --green: var(--positive); --green-dark: var(--positive-dark);
@@ -19,7 +20,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 button:disabled { cursor: not-allowed; opacity: .5; }
 ::selection { color: var(--ink); background: #e5e7eb; }
 .app-shell { min-height: 100dvh; display: flex; flex-direction: column; }
-.site-header { height: 88px; flex: 0 0 88px; width: 100%; padding: 0 max(48px, calc((100% - 1360px) / 2)); display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line); }
+.site-header { height: 88px; flex: 0 0 88px; width: 100%; padding: 0 var(--page-gutter); display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; color: var(--ink); background: transparent; cursor: pointer; text-decoration: none; }
 .brand-name { display: inline-flex; font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
 .brand-name span { color: inherit; }
@@ -27,7 +28,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .nav-link { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; }
 .nav-link:hover, .nav-link.is-active { color: var(--ink); }
 .nav-link.is-active { font-weight: 600; }
-.page-content { flex: 1; width: min(1360px, calc(100% - 96px)); margin: 80px auto; }
+.page-content { flex: 1; width: calc(100% - 2 * var(--page-gutter)); margin: 80px auto; }
 .calendar-intro, .section-heading { margin: 0 0 40px; padding: 0 0 40px; border-bottom: 1px solid var(--line); }
 .calendar-intro h1, .section-heading h1 { margin: 0; font-size: 32px; font-weight: 650; line-height: 1.4; letter-spacing: -.035em; }
 .calendar-intro p, .section-heading p { margin: 8px 0 0; color: var(--muted); font-size: 18px; }
@@ -83,7 +84,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .page-state p { color: var(--muted); }
 .back-link { min-height: 44px; display: inline-flex; align-items: center; margin: -20px 0 20px; padding: 0; border: 0; color: var(--muted); background: transparent; font-size: 13px; cursor: pointer; }
 .back-link:hover { color: var(--ink); }
-.planner-page { max-width: 960px; margin: 0 auto; }
+.planner-page { margin: 0; }
 .planner-game-ticket { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 40px; padding: 0 0 32px; border-bottom: 1px solid var(--line); }
 .planner-ticket-match { display: grid; gap: 8px; }
 .planner-ticket-kicker { color: var(--muted); font-size: 12px; }
@@ -290,9 +291,10 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .detail-map-pane, .routine-map-card, .routine-map-canvas { position: relative; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--surface-muted); }
 .kakao-map-surface { position: absolute; inset: 0; width: 100%; height: 100%; }
 .routine-map-state { position: absolute; left: 20px; bottom: 20px; max-width: calc(100% - 40px); padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: #fff; font-size: 13px; }
-.kakao-routine-pin { min-width: 38px; height: 38px; padding: 0 8px; border: 2px solid #fff; border-radius: 50%; color: var(--ink); background: #e5e7eb; font-size: 12px; font-weight: 600; cursor: pointer; }
-.kakao-routine-pin.is-active, .kakao-routine-pin.is-stadium { color: #fff; background: var(--ink); }
-.kakao-routine-pin.is-arrival { background: #d1d5db; }
+/* Shared numbered pins keep both map views visually consistent. */
+.kakao-routine-pin, .course-editor-shell .kakao-course-marker { width: 44px; min-width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 3px solid #fff; border-radius: 50%; color: #fff; background: var(--ink); font-size: 14px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; }
+.kakao-routine-pin.is-arrival, .course-editor-shell .kakao-course-marker.is-arrival { color: var(--ink); background: #d1d5db; }
+.kakao-routine-pin.is-active, .course-editor-shell .kakao-course-marker.is-selected { box-shadow: 0 0 0 2px var(--ink); }
 .routine-sidebar { min-width: 0; min-height: 0; overflow-y: auto; padding: 32px 24px; border-left: 1px solid var(--line); background: #fff; }
 .detail-overview { padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 .detail-overview-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
@@ -441,38 +443,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .course-editor-shell .map-section { position: relative; min-width: 0; overflow: hidden; background: var(--line); }
 .course-editor-shell .course-map { position: absolute; inset: 0; overflow: hidden; background: var(--line); }
 .course-editor-shell .kakao-map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.course-editor-shell .kakao-course-marker {
-  min-width: 40px;
-  height: 40px;
-  padding: 0 8px;
-  display: grid;
-  place-items: center;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  color: #fff;
-  background: var(--editor-accent);
-  box-shadow: none;
-  font-size: 12px;
-  font-weight: 600;
-}
-.course-editor-shell .kakao-course-marker strong {
-  position: absolute;
-  top: 44px;
-  left: 50%;
-  max-width: 150px;
-  overflow: hidden;
-  transform: translateX(-50%);
-  padding: 5px 8px;
-  border: 1px solid rgba(36, 39, 43, .16);
-  border-radius: 7px;
-  color: var(--ink);
-  background: rgba(255, 255, 255, .96);
-  box-shadow: none;
-  font-size: 12px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.course-editor-shell .kakao-course-marker.is-selected { background: var(--ink); transform: scale(1.1); }
 .course-editor-shell .map-error { position: absolute; z-index: 12; right: 20px; bottom: 72px; max-width: 300px; padding: 12px 14px; display: grid; gap: 4px; border: 1px solid #efc9bd; border-radius: 6px; color: #8a3517; background: rgba(255, 248, 245, .96); font-size: 12px; }
 .course-editor-shell .map-current { position: absolute; z-index: 10; right: 20px; bottom: 20px; min-height: 42px; padding: 0 13px; border: 1px solid var(--editor-line); border-radius: 6px; color: var(--ink); background: #fff; box-shadow: none; font-size: 12px; font-weight: 600; }
 .course-editor-shell .trip-card { position: absolute; z-index: 10; top: 20px; left: 20px; width: min(310px, calc(100% - 40px)); padding: 17px; display: grid; gap: 5px; border: 1px solid var(--editor-line); border-radius: 6px; color: var(--ink); background: rgba(255, 255, 255, .96); box-shadow: none; }
@@ -613,11 +583,12 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   .preference-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .site-header { padding: 0 20px; height: 64px; flex-basis: 64px; gap: 16px; }
+  :root { --page-gutter: 16px; }
+  .site-header { padding: 0 var(--page-gutter); height: 64px; flex-basis: 64px; gap: 16px; }
   .site-header nav { gap: 18px; }
   .brand-name { font-size: 15px; }
   .nav-link { font-size: 13px; }
-  .page-content { width: calc(100% - 40px); margin: 36px auto 48px; }
+  .page-content { width: calc(100% - 2 * var(--page-gutter)); margin: 36px auto 48px; }
   .calendar-intro, .section-heading { margin-bottom: 24px; padding-bottom: 24px; }
   .calendar-intro h1, .section-heading h1 { font-size: 24px; }
   .calendar-intro p, .section-heading p { font-size: 14px; }
@@ -686,11 +657,11 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   .place-search-footer { align-items: flex-end; }
 }
 @media (max-width: 380px) {
-  .site-header { padding: 0 16px; gap: 12px; }
+  .site-header { padding: 0 var(--page-gutter); gap: 12px; }
   .brand-name { font-size: 13px; }
   .site-header nav { gap: 12px; }
   .nav-link { font-size: 12px; }
-  .page-content { width: calc(100% - 32px); }
+  .page-content { width: calc(100% - 2 * var(--page-gutter)); }
   .calendar-game-card { gap: 12px; }
   .preference-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-overview-heading { flex-wrap: wrap; }
@@ -702,7 +673,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 /* Planning flow: clear inputs, visible confirmation and a schedule-first result. */
 .nav-link { display: inline-flex; align-items: center; text-decoration: none; }
 h1[tabindex="-1"]:focus { outline: none; }
-.planner-page { max-width: 900px; }
+.planner-page { width: 100%; }
 .planner-page .section-heading { margin-bottom: 24px; padding-bottom: 24px; }
 .planner-game-ticket { margin-bottom: 32px; padding-bottom: 24px; }
 .planner-fields { min-width: 0; display: flex; flex-direction: column; gap: 32px; margin: 0; padding: 0; border: 0; }
@@ -732,7 +703,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .plan-review > p { margin: 20px 0 0; color: var(--muted); font-size: 13px; }
 .plan-review .submit-row { margin-top: 20px; padding: 0; border: 0; }
 .app-shell-detail { height: auto; min-height: 100dvh; overflow: visible; }
-.app-shell-detail .page-content { width: min(1280px, calc(100% - 96px)); margin: 36px auto 64px; }
+.app-shell-detail .page-content { width: calc(100% - 2 * var(--page-gutter)); margin: 36px auto 64px; }
 .app-shell-detail .detail-page { height: auto; }
 .app-shell-detail .detail-page > .back-link { position: static; min-height: 44px; margin: 0 0 20px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .save-confirmation { display: grid; gap: 6px; margin: 0 0 28px; padding: 18px 20px; background: var(--surface-muted); border-radius: 6px; }
@@ -765,7 +736,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .map-toggle span { color: var(--muted); font-size: 12px; font-weight: 400; }
 .detail-map-pane { height: 360px; margin-top: 16px; border-radius: 6px; }
 .routine-map-state { left: 16px; right: 16px; bottom: 16px; max-width: none; }
-.journey-editor { max-width: 900px; margin: 0 auto; }
+.journey-editor { width: 100%; }
 .journey-editor .section-heading h1 { font-size: 28px; }
 .journey-editor .section-heading p { font-size: 14px; }
 .journey-editor .detail-train-editor { padding: 20px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: #fff; }
@@ -774,8 +745,8 @@ h1[tabindex="-1"]:focus { outline: none; }
 .app-shell-detail .journey-editor .detail-train-editor-heading .button { min-height: 44px; font-size: 13px; }
 .journey-editor .detail-train-edit-grid .field input { font-size: 14px; }
 .journey-editor .detail-journey-edit-grid, .journey-editor .detail-train-edit-grid { gap: 20px; }
-.course-editor-shell .topbar { position: sticky; top: 0; }
-.course-editor-shell .editor-layout { width: min(1280px, calc(100% - 96px)); height: auto; min-height: 0; margin: 32px auto 64px; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); grid-template-rows: auto; gap: 48px; overflow: visible; align-items: start; }
+.course-editor-shell .topbar { position: sticky; top: 0; padding-left: var(--page-gutter); padding-right: var(--page-gutter); }
+.course-editor-shell .editor-layout { width: calc(100% - 2 * var(--page-gutter)); height: auto; min-height: 0; margin: 32px auto 64px; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); grid-template-rows: auto; gap: 48px; overflow: visible; align-items: start; }
 .course-editor-shell .side-panel { min-height: 0; overflow: visible; border: 0; }
 .course-editor-shell .panel-content { padding: 24px 0; overflow: visible; }
 .course-context { display: grid; gap: 6px; margin-bottom: 20px; }
@@ -786,7 +757,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .course-editor-shell .course-map { background: var(--surface-muted); }
 .course-editor-shell .map-error { border-color: var(--line); color: var(--muted); background: #fff; }
 @media (min-width: 1001px) {
-  .detail-routine-workspace.is-map-collapsed, .course-editor-shell .editor-layout.is-map-collapsed { grid-template-columns: minmax(0, 1fr); max-width: 900px; margin-left: auto; margin-right: auto; gap: 24px; }
+  .detail-routine-workspace.is-map-collapsed, .course-editor-shell .editor-layout.is-map-collapsed { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .is-map-collapsed > .detail-map-column, .course-editor-shell .is-map-collapsed > .map-section { grid-row: 1; position: static; margin-top: 0; }
 }
 @media (max-width: 1000px) {
@@ -800,7 +771,7 @@ h1[tabindex="-1"]:focus { outline: none; }
   .transport-card .search-row { width: 100%; }
   .plan-review { padding: 20px 16px; }
   .plan-review dl > div { grid-template-columns: 68px minmax(0, 1fr); gap: 12px; font-size: 13px; }
-  .app-shell-detail .page-content { width: calc(100% - 40px); margin: 20px auto 48px; }
+  .app-shell-detail .page-content { width: calc(100% - 2 * var(--page-gutter)); margin: 20px auto 48px; }
   .save-confirmation { padding: 16px; margin-bottom: 24px; }
   .save-confirmation strong { font-size: 17px; }
   .save-confirmation span { font-size: 13px; }
@@ -816,8 +787,8 @@ h1[tabindex="-1"]:focus { outline: none; }
   .detail-routine-place-info strong { font-size: 15px; }
   .detail-leg-time { font-size: 12px; }
   .detail-map-pane { height: 300px; }
-  .course-editor-shell .editor-layout { width: calc(100% - 32px); margin-top: 24px; }
-  .course-editor-shell .topbar { flex-wrap: wrap; padding: 12px 16px; }
+  .course-editor-shell .editor-layout { width: calc(100% - 2 * var(--page-gutter)); margin-top: 24px; }
+  .course-editor-shell .topbar { flex-wrap: wrap; padding: 12px var(--page-gutter); }
   .course-editor-shell .topbar__lead { flex-shrink: 0; }
   .course-editor-shell .topbar__actions { gap: 8px; }
   .course-editor-shell .topbar__actions .button { padding: 0 10px; font-size: 12px; }
@@ -852,4 +823,4 @@ h1[tabindex="-1"]:focus { outline: none; }
   .course-editor-shell .course-item-controls { margin-left: -36px; }
 }
 
-.course-save-error { max-width: 1184px; margin: 20px auto 0; padding: 0 24px; }
+.course-save-error { width: calc(100% - 2 * var(--page-gutter)); margin: 20px auto 0; }
