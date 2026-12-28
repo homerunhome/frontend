@@ -400,8 +400,8 @@ export function TrainJourneyPicker({ gameDate, value, onChange, errors = {} }: P
     }
     try {
       const result = outbound
-        ? await getSchedulesToDaejeon(stationId, date)
-        : await getSchedulesFromDaejeon(stationId, date);
+        ? await getSchedulesToDaejeon(stationId, date, daejeonStation.stationId)
+        : await getSchedulesFromDaejeon(stationId, date, daejeonStation.stationId);
       if (requestVersions.current[direction] !== version) return;
       const matchingSchedules = result.filter((schedule) => matchesStationName(
         outbound ? schedule.arrivalStation : schedule.departureStation,
