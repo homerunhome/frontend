@@ -265,9 +265,11 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .submit-row { display: flex; justify-content: flex-end; gap: 16px; padding-top: 24px; border-top: 1px solid var(--line); }
 .submit-row .button { min-width: 180px; }
 .saved-page-note { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
-.saved-removal-note { margin-top: 24px; font-size: 12px; }
+.saved-page .section-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.saved-page .section-heading > div { flex: 1 1 240px; }
+.saved-page .section-heading p { word-break: keep-all; }
 .saved-list { display: flex; flex-direction: column; }
-.saved-card { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; align-items: center; gap: 24px; min-height: 128px; border-bottom: 1px solid var(--line); }
+.saved-card { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 24px; min-height: 128px; border-bottom: 1px solid var(--line); }
 .saved-date { display: grid; gap: 6px; font-variant-numeric: tabular-nums; }
 .saved-date strong { font-size: 16px; font-weight: 600; }
 .saved-date small { color: var(--muted); font-size: 14px; }
@@ -278,8 +280,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .saved-info strong small { font-size: 12px; font-weight: 400; }
 .saved-info > span, .saved-info > small { color: var(--muted); font-size: 13px; }
 .saved-open-indicator { color: var(--muted); }
-.saved-card-remove { min-height: 44px; padding: 0 8px; border: 0; color: var(--muted); background: transparent; font-size: 12px; cursor: pointer; }
-.saved-card-remove:hover { color: var(--danger); text-decoration: underline; }
 /* Detail workspace: neutral map framing and an easy-to-scan itinerary. */
 .app-shell-detail { height: 100dvh; min-height: 0; overflow: hidden; }
 .app-shell-detail .page-content { width: 100%; min-height: 0; margin: 0; }
@@ -667,8 +667,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   .saved-card-main { padding: 8px 0; }
   .saved-date strong { font-size: 14px; }
   .saved-info strong { font-size: 16px; }
-  .saved-card-actions { grid-column: 2; }
-  .saved-card-remove { padding: 0; }
   .app-shell-detail { height: auto; min-height: 100dvh; overflow: visible; }
   .app-shell-detail .page-content { width: 100%; }
   .detail-routine-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px auto; }
