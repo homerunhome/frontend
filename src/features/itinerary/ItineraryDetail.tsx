@@ -4,7 +4,7 @@ import { ItineraryMapPreview } from './ItineraryMapPreview';
 import { updateItineraryPlan } from './api';
 import type { Coordinate, Itinerary, ItineraryTrain, TravelMode } from './api';
 import { formatApiError, measureSequentialRoute, resolveNamedLocation, resolvePlaceCandidates } from './routePlanning';
-import { stationNameForDisplay } from '../trains/stationName';
+import { journeyPlaceName } from '../trains/stationName';
 import { validateJourney } from '../../itinerary/journeyValidation';
 import type { JourneyErrors } from '../../itinerary/journeyValidation';
 import { SaveResultUnknownError } from '../../api/itineraryPersistence';
@@ -34,9 +34,9 @@ function trainRequest(train: ItineraryTrain | null) {
 }
 function journeyFrom(itinerary: Itinerary): JourneyDraft {
   return {
-    arrivalPlace: itinerary.arrivalTrain ? stationNameForDisplay(itinerary.arrivalTrain.arrivalStation) : itinerary.arrivalPlace,
+    arrivalPlace: journeyPlaceName(itinerary.arrivalPlace, itinerary.arrivalTrain?.arrivalStation),
     arrivalAt: inputDate(itinerary.arrivalAt), arrivalTrain: trainInput(itinerary.arrivalTrain),
-    departurePlace: itinerary.departurePlace, departureAt: inputDate(itinerary.departureAt), returnTrain: trainInput(itinerary.returnTrain),
+    departurePlace: journeyPlaceName(itinerary.departurePlace, itinerary.returnTrain?.departureStation), departureAt: inputDate(itinerary.departureAt), returnTrain: trainInput(itinerary.returnTrain),
   };
 }
 function time(value?: string | null) { return value ? value.match(/[T ](\d{2}:\d{2})/)?.[1] ?? value.slice(0, 5) : '시간 미정'; }
@@ -66,7 +66,8 @@ export function ItineraryDetail({ itinerary, notice = '' }: Props) {
   const original = journeyFrom(itinerary);
   const dirty = editing && (JSON.stringify(journey) !== JSON.stringify(original) || travelMode !== travelModeOf(itinerary.travelMode));
   const { confirmDiscard, leave, allowLeave } = useUnsavedChanges(dirty);
-  const arrivalPlace = itinerary.arrivalTrain ? stationNameForDisplay(itinerary.arrivalTrain.arrivalStation) : itinerary.arrivalPlace;
+  const arrivalPlace = journeyPlaceName(itinerary.arrivalPlace, itinerary.arrivalTrain?.arrivalStation);
+  const departurePlace = journeyPlaceName(itinerary.departurePlace, itinerary.returnTrain?.departureStation);
 
   useEffect(() => {
     setJourney(journeyFrom(itinerary));
@@ -183,7 +184,7 @@ export function ItineraryDetail({ itinerary, notice = '' }: Props) {
         <>
           <header className="detail-overview">
             <div className="detail-overview-heading"><div><p className="detail-kicker">{itinerary.gameDate.replaceAll('-', '.')} · 원정 일정</p><h1 ref={headingRef} tabIndex={-1}>{itinerary.homeTeam} vs {itinerary.awayTeam}</h1><p>{itinerary.stadium} · {time(itinerary.gameStartTime)} 경기 시작</p></div><div className="detail-actions"><button className="button button-secondary" onClick={() => { setNotification(''); setEditing(true); window.scrollTo(0, 0); }}>이동 일정 수정</button><a className="button button-primary" href={`/itineraries/${itinerary.id}/course/edit`}>코스 수정</a></div></div>
-            <dl className="trip-summary"><div><dt>대전 도착</dt><dd>{dateTime(itinerary.arrivalAt)}<small>{arrivalPlace}</small></dd></div><div><dt>경기 시작</dt><dd>{time(itinerary.gameStartTime)}<small>방문 장소 {itinerary.places.length}곳</small></dd></div><div><dt>귀가 출발</dt><dd>{dateTime(itinerary.departureAt)}<small>{itinerary.departurePlace}</small></dd></div></dl>
+            <dl className="trip-summary"><div><dt>대전 도착</dt><dd>{dateTime(itinerary.arrivalAt)}<small>{arrivalPlace}</small></dd></div><div><dt>경기 시작</dt><dd>{time(itinerary.gameStartTime)}<small>방문 장소 {itinerary.places.length}곳</small></dd></div><div><dt>귀가 출발</dt><dd>{dateTime(itinerary.departureAt)}<small>{departurePlace}</small></dd></div></dl>
             <div className="detail-summary-status"><span className="detail-status-badge">{statusLabel(itinerary.status)}</span>{itinerary.gameStartSlackMinutes != null && <span>{itinerary.gameStartSlackMinutes >= 0 ? `구장 도착 후 경기 시작까지 ${itinerary.gameStartSlackMinutes}분` : `경기 시작보다 ${Math.abs(itinerary.gameStartSlackMinutes)}분 늦게 도착할 수 있어요`}</span>}</div>
             {itinerary.warnings?.length > 0 && <ul className="detail-warning-list" aria-label="일정 경고">{itinerary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
             {itinerary.returnTransportBoardable === false && <p className="detail-return-alert" role="status">예상 경기 종료 후 귀가편 탑승이 어려울 수 있어요. 귀가 시각을 확인해 주세요.</p>}
@@ -195,7 +196,7 @@ export function ItineraryDetail({ itinerary, notice = '' }: Props) {
                 <li className="detail-routine-boundary"><time className="timeline-time">{time(itinerary.arrivalAt)}</time><span className="detail-routine-place-info"><strong>{arrivalPlace} 도착</strong><small>{itinerary.arrivalTrain ? trainSummary(itinerary.arrivalTrain) : '직접 정한 도착 일정'}</small></span></li>
                 {itinerary.places.map((place, index) => <li key={`${place.placeId}-${index}`}><p className="timeline-travel">이동 {place.travelFromPreviousMinutes == null ? '시간 미정' : `${place.travelFromPreviousMinutes}분`}</p><button className={'detail-routine-item' + (activePlaceKey === `place-${index}` ? ' is-active' : '')} aria-label={`${place.name} 지도에서 보기`} onClick={() => { setActivePlaceKey(`place-${index}`); setMapOpen(true); }}><time className="timeline-time">{time(place.arrivesAt)}</time><span className="detail-routine-place-info"><strong>{place.name}</strong><small>{place.stayDurationMinutes ?? 30}분 머무름 · {place.address || '주소 정보 없음'}</small></span><span className="detail-leg-time">지도</span></button></li>)}
                 <li className="detail-routine-boundary is-stadium"><time className="timeline-time">{time(itinerary.stadiumArrivalAt)}</time><span className="detail-routine-place-info"><strong>{itinerary.stadium}</strong><small>{time(itinerary.gameStartTime)} 경기 시작{itinerary.expectedGameEndAt ? ` · ${time(itinerary.expectedGameEndAt)} 종료 예상` : ''}</small></span></li>
-                <li className="detail-routine-boundary"><time className="timeline-time">{time(itinerary.departureAt)}</time><span className="detail-routine-place-info"><strong>{itinerary.departurePlace}에서 귀가</strong><small>{itinerary.returnTrain ? trainSummary(itinerary.returnTrain) : `${dateTime(itinerary.departureAt)} · 직접 정한 귀가 일정`}</small>{itinerary.stadiumDepartureRecommendedAt && <small>경기장에서 {dateTime(itinerary.stadiumDepartureRecommendedAt)}까지 출발 권장</small>}</span></li>
+                <li className="detail-routine-boundary"><time className="timeline-time">{time(itinerary.departureAt)}</time><span className="detail-routine-place-info"><strong>{departurePlace}에서 귀가</strong><small>{itinerary.returnTrain ? trainSummary(itinerary.returnTrain) : `${dateTime(itinerary.departureAt)} · 직접 정한 귀가 일정`}</small>{itinerary.stadiumDepartureRecommendedAt && <small>경기장에서 {dateTime(itinerary.stadiumDepartureRecommendedAt)}까지 출발 권장</small>}</span></li>
               </ol>
               <p className="inline-note">경기 종료와 이동시간은 예상값이에요. 경기 진행과 교통 상황에 따라 달라질 수 있어요.</p>
             </section>

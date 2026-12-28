@@ -5,7 +5,7 @@ import type { CoursePlaceCandidate, CoursePlaceCandidateRequest, Itinerary, Itin
 import { collectOptimizedTravelTimes, resolveNamedLocation, resolvePlaceCandidates, selectFittingPlaces } from './routePlanning';
 import { TrainJourneyPicker } from '../trains/TrainJourneyPicker';
 import type { JourneyInput } from '../trains/TrainJourneyPicker';
-import { stationNameForDisplay } from '../trains/stationName';
+import { journeyPlaceName } from '../trains/stationName';
 import type { Game } from '../games/api';
 import { validateJourney } from '../../itinerary/journeyValidation';
 import { SaveResultUnknownError } from '../../api/itineraryPersistence';
@@ -256,12 +256,10 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
     if (saving) return;
     if (saveResultUnknown && !window.confirm('앞선 요청이 저장됐을 수 있어요. 다시 저장하면 같은 일정이 생길 수 있습니다. 그래도 다시 저장할까요?')) return;
     setError('');
-    const arrivalStation = journey.arrivalTrain?.arrivalStation.trim();
-    const arrivalPlace = arrivalStation
-      ? stationNameForDisplay(arrivalStation)
-      : journey.arrivalPlace.trim();
+    const arrivalPlace = journeyPlaceName(journey.arrivalPlace, journey.arrivalTrain?.arrivalStation);
+    const departurePlace = journeyPlaceName(journey.departurePlace, journey.returnTrain?.departureStation);
     setAttempted(true);
-    const errors = validateJourney({ ...journey, arrivalPlace });
+    const errors = validateJourney({ ...journey, arrivalPlace, departurePlace });
     if (Object.keys(errors).length) {
       const direction = errors.arrivalPlace || errors.arrivalAt ? 'arrival' : 'return';
       requestAnimationFrame(() => {
@@ -286,7 +284,7 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
       setSavingMessage('출발지와 장소 좌표를 확인하는 중…');
       const [arrivalCoordinate, departureCoordinate, stadiumCoordinate, manualCandidates] = await Promise.all([
         resolveNamedLocation(arrivalPlace, game.city),
-        resolveNamedLocation(journey.departurePlace.trim(), game.city),
+        resolveNamedLocation(departurePlace, game.city),
         resolveNamedLocation(game.stadium, game.city),
         resolvePlaceCandidates(places, game.city),
       ]);
@@ -352,7 +350,7 @@ export function ItineraryPlanner({ game, onCancel, onSaved }: Props) {
         arrivalPlace,
         arrivalAt: toLocalDateTime(journey.arrivalAt),
         arrivalTrain: journey.arrivalTrain,
-        departurePlace: journey.departurePlace.trim(),
+        departurePlace,
         departureAt: toLocalDateTime(journey.departureAt),
         returnTrain: journey.returnTrain,
         stadiumEntryBufferMinutes: 30,
