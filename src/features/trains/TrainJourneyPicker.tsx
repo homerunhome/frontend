@@ -524,7 +524,7 @@ export function TrainJourneyPicker({ gameDate, value, onChange, errors = {} }: P
                   onClick={() => choose(direction, schedule)}
                 >
                   <span className="train-badge" title={schedule.trainType}>{formatTrainType(schedule.trainType)}<small>{schedule.trainNumber}호</small></span>
-                  <span className="train-route"><strong>{formatTime(schedule.departureAt)}</strong><span>{schedule.departureStation}<i />{schedule.arrivalStation}</span><strong>{formatTime(schedule.arrivalAt)}</strong></span>
+                  <span className="train-route"><span className="train-route-stop"><strong>{formatTime(schedule.departureAt)}</strong><span>{schedule.departureStation}</span></span><span className="train-route-direction" aria-hidden="true">→</span><span className="train-route-stop"><strong>{formatTime(schedule.arrivalAt)}</strong><span>{schedule.arrivalStation}</span></span></span>
                   <span className="select-label">{active ? '선택됨' : '선택'}</span>
                 </button>
               );

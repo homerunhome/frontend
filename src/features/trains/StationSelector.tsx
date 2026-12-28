@@ -95,7 +95,7 @@ export function StationSelector({ label, cities, stations, loading, value, onCha
     <div className="station-point">
       <strong>{label}</strong>
       <button className="station-select-trigger" type="button" aria-haspopup="dialog" aria-expanded={open} disabled={loading} onClick={openPicker}>
-        <span className={selected ? '' : 'is-placeholder'}>{selected?.stationName ?? (loading ? '역 목록 불러오는 중' : '역을 선택해 주세요')}</span>
+        <span className={selected ? '' : 'is-placeholder'}>{selected?.stationName ?? (loading ? '불러오는 중' : '역 선택')}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></svg>
       </button>
       <dialog
